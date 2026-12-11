@@ -1,19 +1,20 @@
 /**
- * LAPD TR-130 拟真罚单本 - 3.5x 印刷级超清排版 (1080×1872) + 无损矢量缩放 + 拖拽上翻 + 左下撕纸 + 蓝/黑双色圆珠笔引擎
+ * LAPD TR-130 拟真罚单本 - 高帧率双语 GPU 引擎 (1080×2124)
  *
- * 核心修正：
- * 1. 修复背面分裂两块 BUG：背面纸层统一采用 50% 50% 中心点翻转并贴合于顶卷后方 (z = -118px)，与纸本合为完整一体
- * 2. 修复正面底部截断与全套正反面比例：采用真实 LAPD 罚单 0.577 比例 (1080×1872)，所有字号 >=15.5px（远高于浏览器 12px 最小字号限制），底部红框签名、条形码与正反各页 100% 完整紧凑呈现、无多余留空
- * 3. 修复放大变模糊 BUG：3D 渲染面原生 1080×1872×DPR 超采样；常规缩放区间纯下采样零失真，超大倍率 (>1.0x 原生尺寸) 自动切换浏览器级矢量重绘，放大任意倍数均清晰锐利
+ * 核心特性：
+ * 1. 中/英双语无损实时切换：点击左侧 EN / 中 即可切换整本罚单（封面、三联正面、四款反面、翻页网格、独立撕纸与导出 PDF/PNG）的印刷语言，100% 保留已写字迹、勾选、画圈与蓝/黑笔色
+ * 2. 真实打孔虚线撕纸与订书钉残留纸根：沿 y=84px 虚线撕下后，订书钉处会保留对应纸色的分层微孔虚线残留纸根；撕下的独立纸张顶部呈平直打孔虚线边缘（非锯齿三角）
+ * 3. 正反双面透明底 PNG 导出：并排导出正反双面 PNG 时不填充任何底色，仅保留左右两张纸面，其余间隙与打孔豁口均为 100% 透明通道
+ * 4. 高帧率零卡顿：纯 <span> 静态条带与残影预编译、O(1) 稀疏字段直写、共享 ObjectURL 纹理与全程纯 GPU transform 缩放
  */
 
 const PAD_WIDTH = 1080;
 const PAD_HEIGHT = 2124;
-const DETACHED_HEIGHT = PAD_HEIGHT - 80; // 2044px
+const DETACHED_HEIGHT = PAD_HEIGHT - 84; // 2040px（扣除留在订书钉上的 84px 虚线残留纸根）
 const STAPLE_EXIT_Y = 72;
 const BASE_SERIAL_NUM = 35941;
-const FLIP_DURATION_FWD = 780;
-const FLIP_DURATION_BWD = 820;
+const FLIP_DURATION_FWD = 720;
+const FLIP_DURATION_BWD = 760;
 
 const PEN_PALETTE = {
     blue: "#193b8a",
@@ -21,6 +22,40 @@ const PEN_PALETTE = {
 };
 
 let currentPenColor = PEN_PALETTE.blue;
+let currentLang = "en"; // "en" | "zh"
+
+const UI_STRINGS = {
+    en: {
+        next: "Flip Up",
+        prev: "Flip Back",
+        viewBack: "Back Side",
+        viewFront: "Front Side",
+        pen: "Ink",
+        torn: "Torn",
+        backToPad: "Back to Pad",
+        seeBack: "See Back",
+        seeFront: "See Front",
+        backSuffix: "\n(Back)",
+        coverShort: "COVER",
+        coverFull: "BOOK COVER",
+        detachedTip: "Click to check, circle, or write · <strong>Right-click sheet</strong> to export transparent PNG or 2-page PDF"
+    },
+    zh: {
+        next: "上翻",
+        prev: "翻回",
+        viewBack: "看背面",
+        viewFront: "回正面",
+        pen: "笔色",
+        torn: "已撕",
+        backToPad: "返回罚单本",
+        seeBack: "看反面",
+        seeFront: "看正面",
+        backSuffix: "\n(背面)",
+        coverShort: "封面",
+        coverFull: "罚单本封面",
+        detachedTip: "可直接点击勾选或书写 · <strong>右键点击纸面</strong>可保存为透明底 PNG 或双面 PDF"
+    }
+};
 
 const COVER_PAGE = {
     key: "cover",
@@ -34,33 +69,36 @@ const COVER_PAGE = {
 const CYCLE_PAGES = [
     {
         key: "white",
-        copyTitle: "COURT COPY",
+        copyTitleEn: "COURT COPY",
+        copyTitleZh: "法院存查联",
+        shortZh: "法院联",
         isCarbon: false,
         color: "#f8f6f0",
         backColor: "#f5f3ec",
         frontTpl: "tpl-citation-front",
-        backTpl: "tpl-white-back",
-        name: "白色"
+        backTpl: "tpl-white-back"
     },
     {
         key: "cream",
-        copyTitle: "DEFENDANT COPY",
+        copyTitleEn: "DEFENDANT COPY",
+        copyTitleZh: "当事人存执联",
+        shortZh: "当事人联",
         isCarbon: true,
         color: "#faebc3",
         backColor: "#f6e6bc",
         frontTpl: "tpl-citation-front",
-        backTpl: "tpl-cream-back",
-        name: "#faebc3"
+        backTpl: "tpl-cream-back"
     },
     {
         key: "pink",
-        copyTitle: "AGENCY COPY",
+        copyTitleEn: "AGENCY COPY",
+        copyTitleZh: "警局存根联",
+        shortZh: "警局联",
         isCarbon: true,
         color: "#f6b2d9",
         backColor: "#f1add4",
         frontTpl: "tpl-citation-front",
-        backTpl: "tpl-pink-back",
-        name: "#f6b2d9"
+        backTpl: "tpl-pink-back"
     }
 ];
 
@@ -75,11 +113,29 @@ function formatSerial(setIndex) {
 }
 
 /* ==========================================================================
-   1. 廉价草浆纸纤维纹理 (384×384 无缝平铺) 与顶卷背面微缩文字纹理
+   1. 轻量共享 ObjectURL 纸张纤维纹理 (256×256) 与背面微缩文字纹理
    ========================================================================== */
-const GRAIN_TILE_SIZE = 384;
+const GRAIN_TILE_SIZE = 256;
 let paperGrainCanvas = null;
 let coverGrainCanvas = null;
+const activeBlobUrls = new Map();
+
+function applyCanvasAsCssVar(canvas, cssVarName) {
+    const rootStyle = document.documentElement.style;
+    if (canvas.toBlob) {
+        canvas.toBlob((blob) => {
+            if (blob) {
+                const prevUrl = activeBlobUrls.get(cssVarName);
+                const blobUrl = URL.createObjectURL(blob);
+                activeBlobUrls.set(cssVarName, blobUrl);
+                rootStyle.setProperty(cssVarName, `url("${blobUrl}")`);
+                if (prevUrl) setTimeout(() => URL.revokeObjectURL(prevUrl), 1000);
+            }
+        }, "image/png");
+    } else {
+        rootStyle.setProperty(cssVarName, `url("${canvas.toDataURL("image/png")}")`);
+    }
+}
 
 function createCheapPaperTexture({ isCover = false } = {}) {
     const size = GRAIN_TILE_SIZE;
@@ -87,7 +143,7 @@ function createCheapPaperTexture({ isCover = false } = {}) {
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return { url: "none", canvas };
+    if (!ctx) return canvas;
 
     const imgData = ctx.createImageData(size, size);
     const data = imgData.data;
@@ -98,15 +154,15 @@ function createCheapPaperTexture({ isCover = false } = {}) {
         return seed / 4294967296;
     };
 
-    const gridN = 14;
+    const gridN = 12;
     const pulpGrid = new Float32Array(gridN * gridN);
     for (let i = 0; i < pulpGrid.length; i++) pulpGrid[i] = rand() * 2 - 1;
 
     const streakWave = new Float32Array(size);
     for (let x = 0; x < size; x++) {
         streakWave[x] =
-            Math.sin((x / size) * Math.PI * 22) * 0.22 +
-            Math.cos((x / size) * Math.PI * 48 + 1.3) * 0.18 +
+            Math.sin((x / size) * Math.PI * 20) * 0.22 +
+            Math.cos((x / size) * Math.PI * 46 + 1.3) * 0.18 +
             (rand() - 0.5) * 0.35;
     }
 
@@ -150,19 +206,19 @@ function createCheapPaperTexture({ isCover = false } = {}) {
     }
     ctx.putImageData(imgData, 0, 0);
 
-    const fiberCount = isCover ? 280 : 210;
+    const fiberCount = isCover ? 180 : 135;
     for (let i = 0; i < fiberCount; i++) {
         const x = rand() * size;
         const y = rand() * size;
-        const len = 9 + rand() * 20;
+        const len = 6 + rand() * 14;
         const angle = rand() * Math.PI * 2;
-        const curve = (rand() - 0.5) * 9;
+        const curve = (rand() - 0.5) * 6;
         const isLight = rand() > 0.52;
 
         ctx.strokeStyle = isLight
             ? `rgba(255, 252, 244, ${(0.05 + rand() * 0.07).toFixed(3)})`
             : `rgba(54, 45, 33, ${(0.04 + rand() * 0.06).toFixed(3)})`;
-        ctx.lineWidth = 1.0 + rand() * 1.1;
+        ctx.lineWidth = 0.7 + rand() * 0.8;
 
         const ex = x + Math.cos(angle) * len;
         const ey = y + Math.sin(angle) * len;
@@ -172,10 +228,10 @@ function createCheapPaperTexture({ isCover = false } = {}) {
         for (const ox of [-size, 0, size]) {
             for (const oy of [-size, 0, size]) {
                 if (
-                    Math.max(x, ex) + ox < -6 ||
-                    Math.min(x, ex) + ox > size + 6 ||
-                    Math.max(y, ey) + oy < -6 ||
-                    Math.min(y, ey) + oy > size + 6
+                    Math.max(x, ex) + ox < -4 ||
+                    Math.min(x, ex) + ox > size + 4 ||
+                    Math.max(y, ey) + oy < -4 ||
+                    Math.min(y, ey) + oy > size + 4
                 ) {
                     continue;
                 }
@@ -187,82 +243,105 @@ function createCheapPaperTexture({ isCover = false } = {}) {
         }
     }
 
-    const speckCount = isCover ? 110 : 64;
+    const speckCount = isCover ? 72 : 42;
     for (let i = 0; i < speckCount; i++) {
         const sx = rand() * size;
         const sy = rand() * size;
-        const r = 0.9 + rand() * 1.8;
+        const r = 0.6 + rand() * 1.2;
         ctx.fillStyle = `rgba(62, 50, 36, ${(0.07 + rand() * 0.13).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    return { url: `url("${canvas.toDataURL("image/png")}")`, canvas };
+    return canvas;
 }
 
-function createRollBackPrintUrl() {
-    const w = PAD_WIDTH;
-    const h = PAD_HEIGHT;
+function createRollBackPrintCanvas(lang = "en") {
+    const w = 360;
+    const h = 708;
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return "none";
+    if (!ctx) return canvas;
 
     ctx.fillStyle = "rgba(42, 44, 40, 0.34)";
-    ctx.font = "bold 25px Arial, sans-serif";
-    ctx.fillText("WHAT YOU NEED TO DO / REVERSE INSTRUCTIONS", 56, 118);
-    ctx.font = "19px Arial, sans-serif";
-    const sampleLines = [
-        "Step 1: Check which box is marked on the front of this citation.",
-        "Step 2: Follow instructions for APPEAR IN COURT or RESPOND TO CITATION.",
-        "Missing court or failing to respond on time may result in a warrant or added fees.",
-        "Option A: Pay or Ask for Reduction  |  Option B: Request Traffic School",
-        "Option C: Dispute Citation (Trial)  |  Option D: Correctable ('Fix-It' Violation)",
-        "Officers should make a reasonable effort to verify identification information provided."
-    ];
-    let y = 172;
-    while (y < h - 96) {
-        for (const ln of sampleLines) {
-            if (y > h - 80) break;
-            ctx.fillText(ln, 54, y);
-            y += 44;
+    if (lang === "zh") {
+        ctx.font = "bold 9px 'Microsoft YaHei', sans-serif";
+        ctx.fillText("罚单处理办理指南 / 背面详细说明", 18, 40);
+        ctx.font = "7px 'Microsoft YaHei', sans-serif";
+        const zhLines = [
+            "第 1 步：查看罚单正面勾选的是按时出庭还是限期前处理。",
+            "第 2 步：请根据正面所勾选的项目，按照对应说明及时办理。",
+            "逾期未出庭或未回应可能导致法院签发逮捕令或加收滞纳金。",
+            "选项 A：缴纳罚款或申请减免  |  选项 B：申请参加交通学校",
+            "选项 C：提出无罪异议申诉    |  选项 D：可更正违章限期整改",
+            "警员在开具罚单前应尽合理努力核实当事人的真实身份信息。"
+        ];
+        let y = 58;
+        while (y < h - 32) {
+            for (const ln of zhLines) {
+                if (y > h - 26) break;
+                ctx.fillText(ln, 18, y);
+                y += 15;
+            }
+            y += 11;
         }
-        y += 32;
+    } else {
+        ctx.font = "bold 9px Arial, sans-serif";
+        ctx.fillText("WHAT YOU NEED TO DO / REVERSE INSTRUCTIONS", 18, 40);
+        ctx.font = "6.8px Arial, sans-serif";
+        const enLines = [
+            "Step 1: Check which box is marked on the front of this citation.",
+            "Step 2: Follow instructions for APPEAR IN COURT or RESPOND TO CITATION.",
+            "Missing court or failing to respond on time may result in a warrant or added fees.",
+            "Option A: Pay or Ask for Reduction  |  Option B: Request Traffic School",
+            "Option C: Dispute Citation (Trial)  |  Option D: Correctable ('Fix-It' Violation)",
+            "Officers should make a reasonable effort to verify identification information provided."
+        ];
+        let y = 58;
+        while (y < h - 32) {
+            for (const ln of enLines) {
+                if (y > h - 26) break;
+                ctx.fillText(ln, 18, y);
+                y += 15;
+            }
+            y += 11;
+        }
     }
-    return `url("${canvas.toDataURL("image/png")}")`;
+    return canvas;
 }
 
 /* ==========================================================================
-   2. 3.5x 超清加长条带几何 (72 + 18*36 + (6*200 + 204) = 72 + 648 + 1404 = 2124px)
+   2. 18 段高帧率条带几何 (72 + 13*50 + (4*280 + 282) = 72 + 650 + 1402 = 2124px)
    ========================================================================== */
-const LOOP_STRIP_COUNT = 18;
+const LOOP_STRIP_COUNT = 13;
 const STRIPS = [];
 
 (() => {
     let offset = STAPLE_EXIT_Y;
     for (let i = 0; i < LOOP_STRIP_COUNT; i++) {
-        STRIPS.push({ index: i, len: 36, domHeight: 38.6, offset });
-        offset += 36;
+        STRIPS.push({ index: i, len: 50, domHeight: 52.8, offset });
+        offset += 50;
     }
-    for (let i = 0; i < 7; i++) {
-        const isLast = i === 6;
-        const segLen = isLast ? 204 : 200;
+    for (let i = 0; i < 5; i++) {
+        const isLast = i === 4;
+        const segLen = isLast ? 282 : 280;
         STRIPS.push({
             index: LOOP_STRIP_COUNT + i,
             len: segLen,
-            domHeight: isLast ? segLen : segLen + 2.4,
+            domHeight: isLast ? segLen : segLen + 2.6,
             offset
         });
         offset += segLen;
     }
 })();
 
-const STRIP_COUNT = STRIPS.length; // 25
+const STRIP_COUNT = STRIPS.length; // 18
 
 const REST_FRONT_DEG = new Float32Array(
-    STRIPS.map((_, k) => (k < 21 ? 0 : (k - 20) * 0.35))
+    STRIPS.map((_, k) => (k < 15 ? 0 : (k - 14) * 0.4))
 );
 
 const angleBuffer = new Float32Array(STRIP_COUNT);
@@ -278,7 +357,6 @@ function computeRollAngles(n, yieldAmt, out) {
     const gRaw = Math.log2(1 + Math.min(clampedN - 1, 18) * 1.05);
     const g = gRaw * (1 - yieldAmt * 0.85);
 
-    // 匹配 18*36 = 648px 顶卷弧长，使纸卷底部自然垂在订书钉下方并随翻页数渐大
     const bellyLen = (120 + g * 23.3) * (1 - yieldAmt * 0.65);
     const climbLen = Math.max(27, (75 + g * 14.4) - yieldAmt * 34);
     const archLen = (192 + g * 25.7) * (1 - yieldAmt * 0.48);
@@ -286,7 +364,7 @@ function computeRollAngles(n, yieldAmt, out) {
 
     const s1 = bellyLen;
     const s2 = s1 + climbLen;
-    const s3 = Math.min(640, s2 + archLen);
+    const s3 = Math.min(642, s2 + archLen);
     const effArch = Math.max(3, s3 - s2);
 
     for (let k = 0; k < out.length; k++) {
@@ -364,7 +442,7 @@ function applyStripKinematics(stripNodes, anglesDeg, count, zStart = 6.8) {
 
         if (node.frontShade) {
             const fOp = computeFrontShadeOpacity(deg);
-            if (Math.abs(fOp - node.lastFrontOp) > 0.004) {
+            if (Math.abs(fOp - node.lastFrontOp) > 0.005) {
                 node.frontShade.style.opacity = fOp.toFixed(3);
                 node.lastFrontOp = fOp;
             }
@@ -372,7 +450,7 @@ function applyStripKinematics(stripNodes, anglesDeg, count, zStart = 6.8) {
 
         if (node.backShade) {
             const bOp = computeBackShadeOpacity(deg);
-            if (Math.abs(bOp - node.lastBackOp) > 0.004) {
+            if (Math.abs(bOp - node.lastBackOp) > 0.005) {
                 node.backShade.style.opacity = bOp.toFixed(3);
                 node.lastBackOp = bOp;
             }
@@ -381,7 +459,7 @@ function applyStripKinematics(stripNodes, anglesDeg, count, zStart = 6.8) {
         y += STRIPS[k].len * Math.cos(rad);
         z += STRIPS[k].len * Math.sin(rad);
 
-        if (k < 14 && z > 16 && y < minFrontY) {
+        if (k < 10 && z > 16 && y < minFrontY) {
             minFrontY = y;
         }
     }
@@ -399,6 +477,7 @@ const nextPageBleed = document.getElementById("next_page_bleed");
 const nextPageGhostContent = document.getElementById("next_page_ghost_content");
 const ownBackGhostContent = document.getElementById("own_back_ghost_content");
 const tearRipIndicator = document.getElementById("tear_rip_indicator");
+const tornStubsStack = document.getElementById("torn_stubs_stack");
 
 const bookBackSheet = document.getElementById("book_back_sheet");
 const bookBackContent = document.getElementById("book_back_content");
@@ -413,8 +492,19 @@ const flipLayer = document.getElementById("flip_layer");
 
 const prevBtn = document.getElementById("prev_btn");
 const nextBtn = document.getElementById("next_btn");
+const uiNextLabel = document.getElementById("ui_next_label");
+const uiPrevLabel = document.getElementById("ui_prev_label");
+const uiPenLabel = document.getElementById("ui_pen_label");
+const uiTornLabel = document.getElementById("ui_torn_label");
+const uiBackPadLabel = document.getElementById("ui_back_pad_label");
+const uiDetachedTip = document.getElementById("ui_detached_tip");
+
 const flipBookBackBtn = document.getElementById("flip_book_back_btn");
 const flipBookBackLabel = document.getElementById("flip_book_back_label");
+const langToggleBtn = document.getElementById("lang_toggle_btn");
+const langOptEn = document.getElementById("lang_opt_en");
+const langOptZh = document.getElementById("lang_opt_zh");
+
 const tornTrayBtn = document.getElementById("torn_tray_btn");
 const tornCountEl = document.getElementById("torn_count");
 const indicatorDot = document.getElementById("indicator_dot");
@@ -450,7 +540,7 @@ let currentRolledPageIndex = -1;
 let isViewingBookBack = false;
 let isTearingAnimationBusy = false;
 let lastFlipTime = 0;
-const MIN_FLIP_GAP_MS = 90;
+const MIN_FLIP_GAP_MS = 85;
 
 const pageStateStore = new Map();
 const tornPagesSet = new Set();
@@ -494,20 +584,22 @@ function getOrCreatePageState(pageIndex) {
 }
 
 function getPageConfig(index) {
+    const t = UI_STRINGS[currentLang];
     if (index <= 0) {
         return {
             index: 0,
             key: COVER_PAGE.key,
             isCover: true,
-            serial: formatSerial(0),
-            copyTitle: "BOOK COVER",
+            serial: "",
+            copyTitle: t.coverFull,
+            fileCopyTag: "BOOK_COVER",
             isCarbon: false,
             color: COVER_PAGE.color,
             backColor: COVER_PAGE.backColor,
             frontTpl: COVER_PAGE.frontTpl,
             backTpl: COVER_PAGE.backTpl,
-            statusLabel: `封面\n${COVER_PAGE.name}`,
-            fullTitle: `封面 · LAPD BOOK ${formatSerial(0)}`
+            statusLabel: `${t.coverShort}\n${COVER_PAGE.name}`,
+            fullTitle: t.coverFull
         };
     }
 
@@ -516,20 +608,23 @@ function getPageConfig(index) {
     const setIdx = Math.floor(zeroBased / 3);
     const def = CYCLE_PAGES[cycleIdx];
     const serial = formatSerial(setIdx);
+    const copyTitle = currentLang === "zh" ? def.copyTitleZh : def.copyTitleEn;
+    const shortTag = currentLang === "zh" ? def.shortZh : def.copyTitleEn.split(" ")[0];
 
     return {
         index,
         key: def.key,
         isCover: false,
         serial,
-        copyTitle: def.copyTitle,
+        copyTitle,
+        fileCopyTag: def.copyTitleEn.replace(/\s+/g, "_"),
         isCarbon: def.isCarbon,
         color: def.color,
         backColor: def.backColor,
         frontTpl: def.frontTpl,
         backTpl: def.backTpl,
-        statusLabel: `${serial}\n${def.copyTitle.split(" ")[0]}`,
-        fullTitle: `${serial} · ${def.copyTitle}`
+        statusLabel: `${serial}\n${shortTag}`,
+        fullTitle: `${serial} · ${copyTitle}`
     };
 }
 
@@ -555,29 +650,165 @@ function getTopFlippedPageIndex() {
 }
 
 /* ==========================================================================
-   4. 构建正反面 DOM 片段（还原每个栏位独立的蓝/黑笔迹颜色）
+   4. 中英双语模板翻译引擎 + 零 Shadow-DOM 静态模板预编译器
    ========================================================================== */
+const ALL_TEMPLATE_IDS = [
+    "tpl-cover-front",
+    "tpl-cover-back",
+    "tpl-citation-front",
+    "tpl-white-back",
+    "tpl-cream-back",
+    "tpl-pink-back"
+];
+
+const staticTemplateCache = new Map();
+
+function applyLangToRoot(root, lang) {
+    const nodes = root.querySelectorAll("[data-zh]");
+    for (const el of nodes) {
+        if (el.dataset.en === undefined) {
+            el.dataset.en = el.innerHTML;
+        }
+        el.innerHTML = lang === "zh" ? el.dataset.zh : el.dataset.en;
+    }
+}
+
+function syncTemplatesAndUiLanguage(lang) {
+    document.documentElement.setAttribute("data-lang", lang);
+
+    // 1. 翻译右键菜单等常驻节点中的 [data-zh]
+    applyLangToRoot(document.body, lang);
+
+    // 2. 翻译全部 6 个 <template> 源内容
+    for (const tplId of ALL_TEMPLATE_IDS) {
+        const tpl = document.getElementById(tplId);
+        if (tpl) applyLangToRoot(tpl.content, lang);
+    }
+
+    // 3. 清空静态模板缓存以按新语言重新编译
+    staticTemplateCache.clear();
+
+    // 4. 更新悬浮控制栏按钮文案
+    const t = UI_STRINGS[lang];
+    langOptEn.classList.toggle("is-active", lang === "en");
+    langOptZh.classList.toggle("is-active", lang === "zh");
+    uiNextLabel.textContent = t.next;
+    uiPrevLabel.textContent = t.prev;
+    uiPenLabel.textContent = t.pen;
+    uiTornLabel.textContent = t.torn;
+    uiBackPadLabel.textContent = t.backToPad;
+    uiDetachedTip.innerHTML = t.detachedTip;
+    detachedFlipLabel.textContent = isDetachedShowingBack ? t.seeFront : t.seeBack;
+}
+
+function setLanguage(nextLang) {
+    if (nextLang === currentLang) return;
+    currentLang = nextLang;
+
+    // 若正在翻页动画中，先结算当前动画帧以便安全重建网格池
+    for (let i = activeFlips.length - 1; i >= 0; i--) {
+        const anim = activeFlips[i];
+        activeFlips.splice(i, 1);
+        anim.onComplete();
+    }
+
+    syncTemplatesAndUiLanguage(currentLang);
+    applyCanvasAsCssVar(createRollBackPrintCanvas(currentLang), "--reverse-print-url");
+
+    // 重建翻页条带池（纯 <span> 极速构建 <4ms）
+    for (const m of coverMeshPool) m.container.remove();
+    for (const m of citationMeshPool) m.container.remove();
+    coverMeshPool.length = 0;
+    citationMeshPool.length = 0;
+
+    const covMesh = createPooledMesh("cover", STRIP_COUNT, false);
+    applyStripKinematics(covMesh.nodes, REST_FRONT_DEG, STRIP_COUNT, 6.8);
+    flipLayer.appendChild(covMesh.container);
+    coverMeshPool.push(covMesh);
+
+    for (let i = 0; i < 2; i++) {
+        const citMesh = createPooledMesh("citation", STRIP_COUNT, false);
+        applyStripKinematics(citMesh.nodes, REST_FRONT_DEG, STRIP_COUNT, 6.8);
+        flipLayer.appendChild(citMesh.container);
+        citationMeshPool.push(citMesh);
+    }
+
+    // 重新渲染当前可见页与已撕独立页，100% 保留手写笔迹与勾选状态
+    renderBasePage(currentIndex);
+    if (isViewingBookBack) {
+        renderBookBackSheet();
+    }
+    if (!detachedOverlay.classList.contains("is-hidden") && activeDetachedListIdx >= 0) {
+        openDetachedOverlay(activeDetachedListIdx, isDetachedShowingBack);
+    }
+    updateControlsUI();
+}
+
+langToggleBtn.addEventListener("click", () => {
+    setLanguage(currentLang === "en" ? "zh" : "en");
+});
+
+function getStaticTemplate(tplId) {
+    let cached = staticTemplateCache.get(tplId);
+    if (cached) return cached;
+
+    const srcTpl = document.getElementById(tplId);
+    if (!srcTpl) return null;
+
+    const staticTpl = document.createElement("template");
+    const frag = srcTpl.content.cloneNode(true);
+
+    const formControls = frag.querySelectorAll("input, textarea");
+    for (const ctrl of formControls) {
+        const span = document.createElement("span");
+        const isArea = ctrl.tagName === "TEXTAREA";
+        span.className = ctrl.className
+            .replace(/\bpen-inp\b/g, "pen-static-val")
+            .replace(/\bpen-area\b/g, "pen-static-area");
+        if (!span.classList.contains("pen-static-val") && !span.classList.contains("pen-static-area")) {
+            span.classList.add(isArea ? "pen-static-area" : "pen-static-val");
+        }
+        if (ctrl.dataset.field) {
+            span.dataset.field = ctrl.dataset.field;
+        }
+        ctrl.replaceWith(span);
+    }
+
+    staticTpl.content.appendChild(frag);
+    staticTemplateCache.set(tplId, staticTpl);
+    return staticTpl;
+}
+
 function hydrateNodeWithState(rootNode, pageIndex, isReadOnlyGhost = false) {
     const st = pageStateStore.get(pageIndex);
 
-    const inputs = rootNode.querySelectorAll(".pen-inp, .pen-area");
-    for (const inp of inputs) {
-        const key = inp.dataset.field;
-        const val = st && key && st.fields[key] !== undefined ? st.fields[key] : "";
-        const ink = st && key && st.fieldInks[key] ? st.fieldInks[key] : "";
-        inp.value = val;
-        if (ink) {
-            inp.style.setProperty("--item-ink", ink);
-            inp.dataset.inkColor = ink;
-        } else {
-            inp.style.removeProperty("--item-ink");
-            delete inp.dataset.inkColor;
+    if (isReadOnlyGhost) {
+        const staticFields = rootNode.querySelectorAll(".pen-static-val, .pen-static-area");
+        for (const sf of staticFields) {
+            const key = sf.dataset.field;
+            const val = st && key && st.fields[key] !== undefined ? st.fields[key] : "";
+            const ink = st && key && st.fieldInks[key] ? st.fieldInks[key] : "";
+            sf.textContent = val;
+            if (ink) {
+                sf.style.setProperty("--item-ink", ink);
+            } else {
+                sf.style.removeProperty("--item-ink");
+            }
         }
-
-        if (isReadOnlyGhost) {
-            inp.tabIndex = -1;
-            inp.readOnly = true;
-        } else {
+    } else {
+        const inputs = rootNode.querySelectorAll(".pen-inp, .pen-area");
+        for (const inp of inputs) {
+            const key = inp.dataset.field;
+            const val = st && key && st.fields[key] !== undefined ? st.fields[key] : "";
+            const ink = st && key && st.fieldInks[key] ? st.fieldInks[key] : "";
+            inp.value = val;
+            if (ink) {
+                inp.style.setProperty("--item-ink", ink);
+                inp.dataset.inkColor = ink;
+            } else {
+                inp.style.removeProperty("--item-ink");
+                delete inp.dataset.inkColor;
+            }
             inp.dataset.pageIndex = String(pageIndex);
         }
     }
@@ -615,7 +846,7 @@ function hydrateNodeWithState(rootNode, pageIndex, isReadOnlyGhost = false) {
 
 function buildSheetSideFragment(cfg, side = "front", isReadOnlyGhost = false) {
     const tplId = side === "front" ? cfg.frontTpl : cfg.backTpl;
-    const tpl = document.getElementById(tplId);
+    const tpl = isReadOnlyGhost ? getStaticTemplate(tplId) : document.getElementById(tplId);
     if (!tpl) return document.createDocumentFragment();
 
     const frag = tpl.content.cloneNode(true);
@@ -632,6 +863,35 @@ function buildSheetSideFragment(cfg, side = "front", isReadOnlyGhost = false) {
 
     hydrateNodeWithState(frag, cfg.index, isReadOnlyGhost);
     return frag;
+}
+
+function patchGhostContainerField(container, field, value, ink) {
+    const node = container.querySelector(`[data-field="${field}"]`);
+    if (!node) return;
+    node.textContent = value;
+    if (ink) node.style.setProperty("--item-ink", ink);
+    else node.style.removeProperty("--item-ink");
+}
+
+function patchGhostContainerToggle(container, attrName, key, className, isOn, ink) {
+    const node = container.querySelector(`[data-${attrName}="${key}"]`);
+    if (!node) return;
+    node.classList.toggle(className, isOn);
+    if (isOn && ink) node.style.setProperty("--item-ink", ink);
+    else node.style.removeProperty("--item-ink");
+}
+
+function getRelevantGhostContainers(changedPageIdx) {
+    const list = [];
+    if (changedPageIdx === currentIndex) list.push(ownBackGhostContent);
+    if (changedPageIdx === findNextUntornIndex(currentIndex, 1)) list.push(nextPageGhostContent);
+    if (isViewingBookBack && changedPageIdx === getTopFlippedPageIndex()) list.push(bookBackGhost);
+    if (!detachedOverlay.classList.contains("is-hidden") && activeDetachedListIdx >= 0) {
+        if (changedPageIdx === tornPagesList[activeDetachedListIdx]) {
+            list.push(detachedFrontGhost, detachedBackGhost);
+        }
+    }
+    return list;
 }
 
 document.addEventListener("focusin", (e) => {
@@ -658,7 +918,23 @@ document.addEventListener("input", (e) => {
     st.fields[field] = target.value;
     st.dirtySeq += 1;
 
-    refreshGhostLayersForPage(pageIdx);
+    const ink = st.fieldInks[field];
+    for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+        patchGhostContainerField(ghostBox, field, target.value, ink);
+    }
+
+    const nextField = target.dataset.nextField;
+    const maxLen = target.maxLength;
+    if (nextField && maxLen > 0 && target.value.length >= maxLen) {
+        const scope = target.closest(".sheet-content");
+        if (scope) {
+            const nextInp = scope.querySelector(`input[data-field="${nextField}"]`);
+            if (nextInp) {
+                nextInp.focus();
+                nextInp.select();
+            }
+        }
+    }
 });
 
 document.addEventListener("click", (e) => {
@@ -668,6 +944,8 @@ document.addEventListener("click", (e) => {
         const pageIdx = Number(chk.dataset.pageIndex);
         const key = chk.dataset.chk;
         const st = getOrCreatePageState(pageIdx);
+        let isOn = false;
+        let ink = "";
         if (st.checks.has(key)) {
             st.checks.delete(key);
             delete st.checkInks[key];
@@ -675,14 +953,18 @@ document.addEventListener("click", (e) => {
             chk.style.removeProperty("--item-ink");
             delete chk.dataset.inkColor;
         } else {
+            isOn = true;
+            ink = currentPenColor;
             st.checks.add(key);
-            st.checkInks[key] = currentPenColor;
-            chk.style.setProperty("--item-ink", currentPenColor);
-            chk.dataset.inkColor = currentPenColor;
+            st.checkInks[key] = ink;
+            chk.style.setProperty("--item-ink", ink);
+            chk.dataset.inkColor = ink;
             chk.classList.add("is-checked");
         }
         st.dirtySeq += 1;
-        refreshGhostLayersForPage(pageIdx);
+        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+            patchGhostContainerToggle(ghostBox, "chk", key, "is-checked", isOn, ink);
+        }
         return;
     }
 
@@ -692,6 +974,8 @@ document.addEventListener("click", (e) => {
         const pageIdx = Number(circ.dataset.pageIndex);
         const key = circ.dataset.circ;
         const st = getOrCreatePageState(pageIdx);
+        let isOn = false;
+        let ink = "";
         if (st.circles.has(key)) {
             st.circles.delete(key);
             delete st.circleInks[key];
@@ -699,44 +983,23 @@ document.addEventListener("click", (e) => {
             circ.style.removeProperty("--item-ink");
             delete circ.dataset.inkColor;
         } else {
+            isOn = true;
+            ink = currentPenColor;
             st.circles.add(key);
-            st.circleInks[key] = currentPenColor;
-            circ.style.setProperty("--item-ink", currentPenColor);
-            circ.dataset.inkColor = currentPenColor;
+            st.circleInks[key] = ink;
+            circ.style.setProperty("--item-ink", ink);
+            circ.dataset.inkColor = ink;
             circ.classList.add("is-circled");
         }
         st.dirtySeq += 1;
-        refreshGhostLayersForPage(pageIdx);
+        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+            patchGhostContainerToggle(ghostBox, "circ", key, "is-circled", isOn, ink);
+        }
     }
 });
 
-function refreshGhostLayersForPage(changedPageIdx) {
-    if (changedPageIdx === currentIndex) {
-        const cfg = getPageConfig(currentIndex);
-        ownBackGhostContent.replaceChildren(buildSheetSideFragment(cfg, "back", true));
-    }
-    const nextUntorn = findNextUntornIndex(currentIndex, 1);
-    if (changedPageIdx === nextUntorn) {
-        const nextCfg = getPageConfig(nextUntorn);
-        nextPageGhostContent.replaceChildren(buildSheetSideFragment(nextCfg, "front", true));
-    }
-    const topFlipped = getTopFlippedPageIndex();
-    if (isViewingBookBack && changedPageIdx === topFlipped) {
-        const cfg = getPageConfig(topFlipped);
-        bookBackGhost.replaceChildren(buildSheetSideFragment(cfg, "front", true));
-    }
-    if (!detachedOverlay.classList.contains("is-hidden") && activeDetachedListIdx >= 0) {
-        const detachedPageIdx = tornPagesList[activeDetachedListIdx];
-        if (changedPageIdx === detachedPageIdx) {
-            const cfg = getPageConfig(detachedPageIdx);
-            detachedFrontGhost.replaceChildren(buildSheetSideFragment(cfg, "back", true));
-            detachedBackGhost.replaceChildren(buildSheetSideFragment(cfg, "front", true));
-        }
-    }
-}
-
 /* ==========================================================================
-   5. 3D 翻页动画网格池
+   5. 3D 翻页动画网格池（预建 O(1) 字段索引映射）
    ========================================================================== */
 const activeFlips = [];
 const coverMeshPool = [];
@@ -744,19 +1007,31 @@ const citationMeshPool = [];
 let persistentLoopMesh = null;
 let rafId = null;
 
+function pushToMultiMap(map, key, el) {
+    if (!key) return;
+    let arr = map.get(key);
+    if (!arr) {
+        arr = [];
+        map.set(key, arr);
+    }
+    arr.push(el);
+}
+
 function createPooledMesh(kind, count, isStaticLoop = false) {
     const container = document.createElement("div");
     container.className = isStaticLoop ? "deform-sheet" : "deform-sheet is-idle";
 
     const nodes = [];
-    const sliceRoots = [];
     const serialRefs = [];
     const barcodeRefs = [];
     const copyNameRefs = [];
     const tr130Roots = [];
+    const fieldMap = new Map();
+    const checkMap = new Map();
+    const circleMap = new Map();
 
     const tplId = kind === "cover" ? "tpl-cover-front" : "tpl-citation-front";
-    const tpl = !isStaticLoop ? document.getElementById(tplId) : null;
+    const staticTpl = !isStaticLoop ? getStaticTemplate(tplId) : null;
 
     for (let k = 0; k < count; k++) {
         const spec = STRIPS[k];
@@ -768,14 +1043,14 @@ function createPooledMesh(kind, count, isStaticLoop = false) {
         front.className = "strip-face strip-front";
         front.style.backgroundPosition = `0px -${(spec.offset % GRAIN_TILE_SIZE).toFixed(1)}px`;
 
-        if (tpl) {
+        if (staticTpl) {
             const slice = document.createElement("div");
             slice.className = "strip-custom-slice";
             slice.style.transform = `translateY(-${spec.offset}px)`;
 
             const box = document.createElement("div");
             box.className = "sheet-content";
-            const cloned = tpl.content.cloneNode(true);
+            const cloned = staticTpl.content.cloneNode(true);
 
             if (kind === "citation") {
                 const trRoot = cloned.querySelector(".tr130");
@@ -788,10 +1063,19 @@ function createPooledMesh(kind, count, isStaticLoop = false) {
                 if (cEl) copyNameRefs.push(cEl);
             }
 
+            for (const fEl of cloned.querySelectorAll("[data-field]")) {
+                pushToMultiMap(fieldMap, fEl.dataset.field, fEl);
+            }
+            for (const cEl of cloned.querySelectorAll(".pen-chk")) {
+                pushToMultiMap(checkMap, cEl.dataset.chk, cEl);
+            }
+            for (const rEl of cloned.querySelectorAll(".pen-circ")) {
+                pushToMultiMap(circleMap, rEl.dataset.circ, rEl);
+            }
+
             box.appendChild(cloned);
             slice.appendChild(box);
             front.appendChild(slice);
-            sliceRoots.push(box);
         }
 
         const frontShade = document.createElement("div");
@@ -825,23 +1109,116 @@ function createPooledMesh(kind, count, isStaticLoop = false) {
         kind,
         container,
         nodes,
-        sliceRoots,
         tr130Roots,
         serialRefs,
         barcodeRefs,
         copyNameRefs,
+        fieldMap,
+        checkMap,
+        circleMap,
+        activeFields: new Set(),
+        activeChecks: new Set(),
+        activeCircles: new Set(),
         hydratedPageIdx: -1,
         hydratedSeq: -1
     };
 }
 
+function syncMeshHandwritingFast(mesh, pageIdx) {
+    const st = pageStateStore.get(pageIdx);
+    const seq = st ? st.dirtySeq : 0;
+    if (mesh.hydratedPageIdx === pageIdx && mesh.hydratedSeq === seq) return;
+
+    for (const oldField of mesh.activeFields) {
+        if (!st || !st.fields[oldField]) {
+            const arr = mesh.fieldMap.get(oldField);
+            if (arr) {
+                for (const el of arr) {
+                    el.textContent = "";
+                    el.style.removeProperty("--item-ink");
+                }
+            }
+        }
+    }
+    mesh.activeFields.clear();
+
+    for (const oldChk of mesh.activeChecks) {
+        if (!st || !st.checks.has(oldChk)) {
+            const arr = mesh.checkMap.get(oldChk);
+            if (arr) {
+                for (const el of arr) {
+                    el.classList.remove("is-checked");
+                    el.style.removeProperty("--item-ink");
+                }
+            }
+        }
+    }
+    mesh.activeChecks.clear();
+
+    for (const oldCirc of mesh.activeCircles) {
+        if (!st || !st.circles.has(oldCirc)) {
+            const arr = mesh.circleMap.get(oldCirc);
+            if (arr) {
+                for (const el of arr) {
+                    el.classList.remove("is-circled");
+                    el.style.removeProperty("--item-ink");
+                }
+            }
+        }
+    }
+    mesh.activeCircles.clear();
+
+    if (st) {
+        for (const [k, val] of Object.entries(st.fields)) {
+            if (!val) continue;
+            const arr = mesh.fieldMap.get(k);
+            if (arr) {
+                const ink = st.fieldInks[k] || "";
+                for (const el of arr) {
+                    el.textContent = val;
+                    if (ink) el.style.setProperty("--item-ink", ink);
+                    else el.style.removeProperty("--item-ink");
+                }
+                mesh.activeFields.add(k);
+            }
+        }
+        for (const k of st.checks) {
+            const arr = mesh.checkMap.get(k);
+            if (arr) {
+                const ink = st.checkInks[k] || "";
+                for (const el of arr) {
+                    el.classList.add("is-checked");
+                    if (ink) el.style.setProperty("--item-ink", ink);
+                }
+                mesh.activeChecks.add(k);
+            }
+        }
+        for (const k of st.circles) {
+            const arr = mesh.circleMap.get(k);
+            if (arr) {
+                const ink = st.circleInks[k] || "";
+                for (const el of arr) {
+                    el.classList.add("is-circled");
+                    if (ink) el.style.setProperty("--item-ink", ink);
+                }
+                mesh.activeCircles.add(k);
+            }
+        }
+    }
+
+    mesh.hydratedPageIdx = pageIdx;
+    mesh.hydratedSeq = seq;
+}
+
 function initPoolsAndStaticLoop() {
     const covMesh = createPooledMesh("cover", STRIP_COUNT, false);
+    applyStripKinematics(covMesh.nodes, REST_FRONT_DEG, STRIP_COUNT, 6.8);
     flipLayer.appendChild(covMesh.container);
     coverMeshPool.push(covMesh);
 
     for (let i = 0; i < 2; i++) {
         const citMesh = createPooledMesh("citation", STRIP_COUNT, false);
+        applyStripKinematics(citMesh.nodes, REST_FRONT_DEG, STRIP_COUNT, 6.8);
         flipLayer.appendChild(citMesh.container);
         citationMeshPool.push(citMesh);
     }
@@ -869,24 +1246,19 @@ function acquireMesh(cfg) {
 
     if (!cfg.isCover) {
         for (const r of mesh.tr130Roots) r.classList.toggle("is-carbon-copy", cfg.isCarbon);
-        for (const s of mesh.serialRefs) s.textContent = cfg.serial;
-        const bText = `*${cfg.serial}*`;
-        for (const b of mesh.barcodeRefs) b.textContent = bText;
-        for (const c of mesh.copyNameRefs) c.textContent = cfg.copyTitle;
-    }
-
-    const st = pageStateStore.get(cfg.index);
-    const seq = st ? st.dirtySeq : 0;
-    if (seq > 0 || mesh.hydratedSeq > 0) {
-        if (mesh.hydratedPageIdx !== cfg.index || mesh.hydratedSeq !== seq) {
-            for (const box of mesh.sliceRoots) {
-                hydrateNodeWithState(box, cfg.index, true);
-            }
-            mesh.hydratedPageIdx = cfg.index;
-            mesh.hydratedSeq = seq;
+        if (mesh.lastSerial !== cfg.serial) {
+            for (const s of mesh.serialRefs) s.textContent = cfg.serial;
+            const bText = `*${cfg.serial}*`;
+            for (const b of mesh.barcodeRefs) b.textContent = bText;
+            mesh.lastSerial = cfg.serial;
+        }
+        if (mesh.lastCopyTitle !== cfg.copyTitle) {
+            for (const c of mesh.copyNameRefs) c.textContent = cfg.copyTitle;
+            mesh.lastCopyTitle = cfg.copyTitle;
         }
     }
 
+    syncMeshHandwritingFast(mesh, cfg.index);
     mesh.container.classList.remove("is-idle");
     return mesh;
 }
@@ -898,13 +1270,54 @@ function releaseMesh(mesh) {
 }
 
 /* ==========================================================================
-   6. 页面渲染、顶卷更新与「翻转本子看背面」
+   6. 页面渲染、订书钉虚线残留纸根、顶卷更新与「翻转本子看背面」
    ========================================================================== */
+function renderTornStubsStack() {
+    const topFlippedIdx = getTopFlippedPageIndex();
+    // 物理暴露在当前纸面上方（且未被上翻纸卷完全包裹）的已撕页虚线残留纸根
+    const exposedStubs = [];
+    for (let i = topFlippedIdx + 1; i < currentIndex; i++) {
+        if (tornPagesSet.has(i)) {
+            exposedStubs.push(i);
+        }
+    }
+
+    if (exposedStubs.length === 0) {
+        tornStubsStack.classList.add("is-hidden");
+        tornStubsStack.replaceChildren();
+        return;
+    }
+
+    // 最多展示叠在最外侧/边缘可见的 4 层残留纸根：越靠下（页码越大）略微露出 2.2px 分层纸阶，最顶层紧贴订书钉
+    const visibleSlice = exposedStubs.slice(-4);
+    const frag = document.createDocumentFragment();
+    const total = visibleSlice.length;
+
+    // 先渲染底层（页码较大，高度略长一点点露出纸边），再叠放上层（页码较小，位于订书钉正下方）
+    for (let s = total - 1; s >= 0; s--) {
+        const idx = visibleSlice[s];
+        const cfg = getPageConfig(idx);
+        const stub = document.createElement("div");
+        stub.className = "torn-stub-piece";
+        const stubH = 84 + s * 2.2;
+        stub.style.setProperty("--stub-h", `${stubH.toFixed(1)}px`);
+        stub.style.setProperty("--stub-color", cfg.color);
+        stub.style.setProperty(
+            "--stub-grain",
+            cfg.isCover ? "var(--cover-grain-url)" : "var(--paper-grain-url)"
+        );
+        frag.appendChild(stub);
+    }
+
+    tornStubsStack.replaceChildren(frag);
+    tornStubsStack.classList.remove("is-hidden");
+}
+
 function syncStaplesVisibility(livePeelMinY = null) {
     if (tornPagesSet.has(0)) {
         const hasRolled = getUntornFlippedIndices(currentIndex).length > 0;
         staplesGroup.classList.toggle("is-covered", hasRolled);
-        coverTopPinned.classList.toggle("is-hidden", hasRolled);
+        coverTopPinned.classList.add("is-hidden");
         return;
     }
 
@@ -966,6 +1379,7 @@ function setRolledLoopAppearance(yieldAmt = 0) {
         backDrapeSheet.style.setProperty("--drape-solid", cfg.backColor);
     }
     renderPersistentLoopPose(yieldAmt);
+    renderTornStubsStack();
 }
 
 function renderBasePage(index) {
@@ -984,6 +1398,7 @@ function renderBasePage(index) {
     basePageContent.replaceChildren(buildSheetSideFragment(cfg, "front", false));
     nextPageGhostContent.replaceChildren(buildSheetSideFragment(nextCfg, "front", true));
     ownBackGhostContent.replaceChildren(buildSheetSideFragment(cfg, "back", true));
+    renderTornStubsStack();
 }
 
 function renderBookBackSheet() {
@@ -1020,20 +1435,21 @@ function setBookBackView(showBack) {
 }
 
 function updateControlsUI() {
+    const t = UI_STRINGS[currentLang];
     const topFlippedIdx = getTopFlippedPageIndex();
     const hasPrevUntorn = findNextUntornIndex(currentIndex, -1) >= 0;
 
     prevBtn.disabled = !hasPrevUntorn;
     flipBookBackBtn.disabled = topFlippedIdx < 0 && !isViewingBookBack;
     flipBookBackBtn.classList.toggle("is-active", isViewingBookBack);
-    flipBookBackLabel.textContent = isViewingBookBack ? "回正面" : "看背面";
+    flipBookBackLabel.textContent = isViewingBookBack ? t.viewFront : t.viewBack;
 
     const displayCfg = isViewingBookBack && topFlippedIdx >= 0
         ? getPageConfig(topFlippedIdx)
         : getPageConfig(currentIndex);
 
     indicatorDot.style.backgroundColor = displayCfg.color;
-    const suffix = isViewingBookBack ? "\n(背面)" : "";
+    const suffix = isViewingBookBack ? t.backSuffix : "";
     indicatorText.innerHTML = (displayCfg.statusLabel + suffix).replace(/\n/g, "<br>");
 
     tornCountEl.textContent = String(tornPagesList.length);
@@ -1135,6 +1551,9 @@ function flipNext(initialProgress = 0, preAcquiredMesh = null, preLeavingIdx = n
     settleOppositeFlips("forward");
 
     const leavingIndex = preLeavingIdx !== null ? preLeavingIdx : currentIndex;
+    const pageCfg = getPageConfig(leavingIndex);
+    const mesh = preAcquiredMesh || acquireMesh(pageCfg);
+
     if (preLeavingIdx === null) {
         currentIndex = findNextUntornIndex(leavingIndex, 1);
         renderBasePage(currentIndex);
@@ -1142,8 +1561,6 @@ function flipNext(initialProgress = 0, preAcquiredMesh = null, preLeavingIdx = n
     updateControlsUI();
 
     const targetRolledCount = getUntornFlippedIndices(currentIndex).length;
-    const pageCfg = getPageConfig(leavingIndex);
-    const mesh = preAcquiredMesh || acquireMesh(pageCfg);
     const rollProfile = new Float32Array(STRIP_COUNT);
     computeRollAngles(targetRolledCount, 0, rollProfile);
 
@@ -1159,7 +1576,7 @@ function flipNext(initialProgress = 0, preAcquiredMesh = null, preLeavingIdx = n
         rollProfile,
         mesh,
         startTime: now,
-        duration: Math.max(260, FLIP_DURATION_FWD * (1 - initialProgress * 0.72)),
+        duration: Math.max(240, FLIP_DURATION_FWD * (1 - initialProgress * 0.72)),
         onComplete: () => {
             releaseMesh(mesh);
             if (!activeFlips.some((a) => a.direction === "backward")) {
@@ -1223,7 +1640,7 @@ function flipPrev() {
 }
 
 /* ==========================================================================
-   8. 往左下方斜撕脱离动画（全程向下向左，绝不经过上方顶卷）& 独立纸张视图
+   8. 沿打孔虚线往左下斜撕脱离（留在订书钉处虚线残留纸根）& 独立纸张视图
    ========================================================================== */
 function tearOffCurrentSheet() {
     if (isTearingAnimationBusy) return;
@@ -1251,7 +1668,7 @@ function tearOffCurrentSheet() {
 
         basePage.classList.remove("is-tearing-away", "is-tear-returning");
         basePage.style.transform = "";
-        tearRipIndicator.style.width = "0%";
+        tearRipIndicator.style.transform = "scaleX(0)";
 
         setRolledLoopAppearance(0);
         syncStaplesVisibility();
@@ -1266,7 +1683,12 @@ function tearOffCurrentSheet() {
         return;
     }
 
-    tearRipIndicator.style.width = "100%";
+    // 撕离瞬间立即在订书钉下方显露该页的 84px 虚线残留纸根，下半截主体沿虚线往左下撕走
+    tornPagesSet.add(targetIdx);
+    renderTornStubsStack();
+    tornPagesSet.delete(targetIdx);
+
+    tearRipIndicator.style.transform = "scaleX(1)";
     basePage.classList.remove("is-tear-returning");
     basePage.classList.add("is-tearing-away");
     setTimeout(finishTear, 450);
@@ -1286,6 +1708,7 @@ function openDetachedOverlay(listIdx, showBack = false) {
 
     const pageIdx = tornPagesList[listIdx];
     const cfg = getPageConfig(pageIdx);
+    const t = UI_STRINGS[currentLang];
 
     updateDetachedScale();
     detachedTitle.textContent = cfg.fullTitle;
@@ -1303,15 +1726,16 @@ function openDetachedOverlay(listIdx, showBack = false) {
     detachedBackGhost.replaceChildren(buildSheetSideFragment(cfg, "front", true));
 
     detachedCard.classList.toggle("is-flipped", isDetachedShowingBack);
-    detachedFlipLabel.textContent = isDetachedShowingBack ? "看正面" : "看反面";
+    detachedFlipLabel.textContent = isDetachedShowingBack ? t.seeFront : t.seeBack;
     detachedOverlay.classList.remove("is-hidden");
     hideContextMenu();
 }
 
 function toggleDetachedSide() {
+    const t = UI_STRINGS[currentLang];
     isDetachedShowingBack = !isDetachedShowingBack;
     detachedCard.classList.toggle("is-flipped", isDetachedShowingBack);
-    detachedFlipLabel.textContent = isDetachedShowingBack ? "看正面" : "看反面";
+    detachedFlipLabel.textContent = isDetachedShowingBack ? t.seeFront : t.seeBack;
 }
 
 detachedFlipBtn.addEventListener("click", toggleDetachedSide);
@@ -1324,7 +1748,7 @@ detachedNextTorn.addEventListener("click", () => openDetachedOverlay(activeDetac
 tornTrayBtn.addEventListener("click", () => openDetachedOverlay(tornPagesList.length - 1, false));
 
 /* ==========================================================================
-   9. 独立纸张右键菜单 & 离线超清 PNG / 双面 PDF 导出（1620×2688 印刷分辨率）
+   9. 独立纸张右键菜单 & 离线超清透明底 PNG / 双面 PDF 导出
    ========================================================================== */
 function hideContextMenu() {
     sheetContextMenu.classList.add("is-hidden");
@@ -1332,8 +1756,8 @@ function hideContextMenu() {
 
 detachedCard.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    const menuW = 206;
-    const menuH = 160;
+    const menuW = 246;
+    const menuH = 165;
     const x = Math.min(window.innerWidth - menuW - 10, Math.max(10, e.clientX));
     const y = Math.min(window.innerHeight - menuH - 10, Math.max(10, e.clientY));
     sheetContextMenu.style.left = `${x}px`;
@@ -1347,7 +1771,7 @@ window.addEventListener("pointerdown", (e) => {
     }
 });
 
-function rasterizeSheetSideToCanvas(pageIdx, side = "front", scale = 1.5) {
+function rasterizeSheetSideToCanvas(pageIdx, side = "front", scale = 1.5, forJpegPdf = false) {
     const cfg = getPageConfig(pageIdx);
     const w = PAD_WIDTH;
     const h = DETACHED_HEIGHT;
@@ -1370,15 +1794,39 @@ function rasterizeSheetSideToCanvas(pageIdx, side = "front", scale = 1.5) {
         }
     }
 
-    ctx.fillStyle = "rgba(25, 21, 18, 0.22)";
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    for (let sx = 0; sx <= w; sx += 11) {
-        ctx.lineTo(sx + 5.5, 10);
-        ctx.lineTo(sx + 11, 0);
+    // 顶部微孔打孔虚线平直撕口（PNG 冲出真实透明半圆打孔豁口，非三角锯齿）
+    if (!forJpegPdf) {
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        for (let sx = 6; sx < w; sx += 12) {
+            ctx.moveTo(sx + 2.6, 0);
+            ctx.arc(sx, 0, 2.6, 0, Math.PI, false);
+        }
+        ctx.fill();
+        ctx.restore();
+    } else {
+        ctx.save();
+        ctx.fillStyle = "rgba(32, 28, 24, 0.28)";
+        ctx.beginPath();
+        for (let sx = 6; sx < w; sx += 12) {
+            ctx.moveTo(sx + 2.4, 0);
+            ctx.arc(sx, 0, 2.4, 0, Math.PI, false);
+        }
+        ctx.fill();
+        ctx.restore();
     }
-    ctx.closePath();
-    ctx.fill();
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(38, 34, 28, 0.24)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 7]);
+    ctx.lineDashOffset = -3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0.8);
+    ctx.lineTo(w, 0.8);
+    ctx.stroke();
+    ctx.restore();
 
     const sandbox = document.createElement("div");
     sandbox.className = `detached-face ${cfg.isCover ? "is-cover" : ""}`;
@@ -1389,12 +1837,11 @@ function rasterizeSheetSideToCanvas(pageIdx, side = "front", scale = 1.5) {
         width: ${w}px !important;
         height: ${h}px !important;
         transform: none !important;
-        zoom: 1 !important;
         visibility: visible !important;
     `;
     const contentWrap = document.createElement("div");
     contentWrap.className = "sheet-content";
-    contentWrap.appendChild(buildSheetSideFragment(cfg, side, true));
+    contentWrap.appendChild(buildSheetSideFragment(cfg, side, false));
     sandbox.appendChild(contentWrap);
     document.body.appendChild(sandbox);
 
@@ -1536,104 +1983,89 @@ function rasterizeSheetSideToCanvas(pageIdx, side = "front", scale = 1.5) {
                 const parent = node.parentElement;
                 const cs = window.getComputedStyle(parent);
                 if (cs.display !== "none" && cs.visibility !== "hidden") {
-                    const isVertical = cs.writingMode && cs.writingMode.startsWith("vertical");
                     const range = document.createRange();
+                    const text = node.nodeValue;
+                    range.selectNodeContents(node);
+                    const rects = range.getClientRects();
 
-                    if (isVertical) {
-                        const pr = parent.getBoundingClientRect();
-                        ctx.save();
-                        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-                        ctx.fillStyle = cs.color;
-                        ctx.translate(pr.left - rootRect.left + pr.width / 2, pr.top - rootRect.top + pr.height / 2);
-                        ctx.rotate(-Math.PI / 2);
-                        ctx.textAlign = "center";
-                        ctx.textBaseline = "middle";
-                        ctx.fillText(raw.trim(), 0, 0);
-                        ctx.restore();
-                    } else {
-                        const text = node.nodeValue;
-                        range.selectNodeContents(node);
-                        const rects = range.getClientRects();
-
-                        if (rects.length <= 1) {
-                            if (rects.length === 1) {
-                                const rr = rects[0];
-                                ctx.save();
-                                ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-                                ctx.fillStyle = cs.color;
-                                ctx.textBaseline = "top";
-                                const cleanLine = text.replace(/\s+/g, " ").trim();
-                                const tx = rr.left - rootRect.left;
-                                const ty = rr.top - rootRect.top + 1.2;
-                                ctx.fillText(cleanLine, tx, ty);
-                                if (cs.textDecorationLine.includes("underline")) {
-                                    ctx.strokeStyle = cs.color;
-                                    ctx.lineWidth = 1.6;
-                                    ctx.beginPath();
-                                    ctx.moveTo(tx, rr.bottom - rootRect.top - 1.5);
-                                    ctx.lineTo(tx + rr.width, rr.bottom - rootRect.top - 1.5);
-                                    ctx.stroke();
-                                }
-                                ctx.restore();
-                            }
-                        } else {
+                    if (rects.length <= 1) {
+                        if (rects.length === 1) {
+                            const rr = rects[0];
                             ctx.save();
                             ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
                             ctx.fillStyle = cs.color;
                             ctx.textBaseline = "top";
-
-                            let lineStart = 0;
-                            let prevTop = null;
-                            let prevLeft = 0;
-                            let prevBottom = 0;
-
-                            for (let ci = 0; ci < text.length; ci++) {
-                                range.setStart(node, ci);
-                                range.setEnd(node, ci + 1);
-                                const cr = range.getBoundingClientRect();
-                                if (cr.width === 0 && cr.height === 0) continue;
-
-                                if (prevTop === null) {
-                                    prevTop = cr.top;
-                                    prevLeft = cr.left;
-                                    prevBottom = cr.bottom;
-                                } else if (Math.abs(cr.top - prevTop) > 7) {
-                                    const segStr = text.slice(lineStart, ci).replace(/\s+/g, " ").trim();
-                                    if (segStr) {
-                                        const lx = prevLeft - rootRect.left;
-                                        const ly = prevTop - rootRect.top + 1.2;
-                                        ctx.fillText(segStr, lx, ly);
-                                        if (cs.textDecorationLine.includes("underline")) {
-                                            ctx.strokeStyle = cs.color;
-                                            ctx.lineWidth = 1.6;
-                                            ctx.beginPath();
-                                            ctx.moveTo(lx, prevBottom - rootRect.top - 1.5);
-                                            ctx.lineTo(lx + ctx.measureText(segStr).width, prevBottom - rootRect.top - 1.5);
-                                            ctx.stroke();
-                                        }
-                                    }
-                                    lineStart = ci;
-                                    prevTop = cr.top;
-                                    prevLeft = cr.left;
-                                    prevBottom = cr.bottom;
-                                }
-                            }
-                            const lastStr = text.slice(lineStart).replace(/\s+/g, " ").trim();
-                            if (lastStr && prevTop !== null) {
-                                const lx = prevLeft - rootRect.left;
-                                const ly = prevTop - rootRect.top + 1.2;
-                                ctx.fillText(lastStr, lx, ly);
-                                if (cs.textDecorationLine.includes("underline")) {
-                                    ctx.strokeStyle = cs.color;
-                                    ctx.lineWidth = 1.6;
-                                    ctx.beginPath();
-                                    ctx.moveTo(lx, prevBottom - rootRect.top - 1.5);
-                                    ctx.lineTo(lx + ctx.measureText(lastStr).width, prevBottom - rootRect.top - 1.5);
-                                    ctx.stroke();
-                                }
+                            const cleanLine = text.replace(/\s+/g, " ").trim();
+                            const tx = rr.left - rootRect.left;
+                            const ty = rr.top - rootRect.top + 1.2;
+                            ctx.fillText(cleanLine, tx, ty);
+                            if (cs.textDecorationLine.includes("underline")) {
+                                ctx.strokeStyle = cs.color;
+                                ctx.lineWidth = 1.6;
+                                ctx.beginPath();
+                                ctx.moveTo(tx, rr.bottom - rootRect.top - 1.5);
+                                ctx.lineTo(tx + rr.width, rr.bottom - rootRect.top - 1.5);
+                                ctx.stroke();
                             }
                             ctx.restore();
                         }
+                    } else {
+                        ctx.save();
+                        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+                        ctx.fillStyle = cs.color;
+                        ctx.textBaseline = "top";
+
+                        let lineStart = 0;
+                        let prevTop = null;
+                        let prevLeft = 0;
+                        let prevBottom = 0;
+
+                        for (let ci = 0; ci < text.length; ci++) {
+                            range.setStart(node, ci);
+                            range.setEnd(node, ci + 1);
+                            const cr = range.getBoundingClientRect();
+                            if (cr.width === 0 && cr.height === 0) continue;
+
+                            if (prevTop === null) {
+                                prevTop = cr.top;
+                                prevLeft = cr.left;
+                                prevBottom = cr.bottom;
+                            } else if (Math.abs(cr.top - prevTop) > 7) {
+                                const segStr = text.slice(lineStart, ci).replace(/\s+/g, " ").trim();
+                                if (segStr) {
+                                    const lx = prevLeft - rootRect.left;
+                                    const ly = prevTop - rootRect.top + 1.2;
+                                    ctx.fillText(segStr, lx, ly);
+                                    if (cs.textDecorationLine.includes("underline")) {
+                                        ctx.strokeStyle = cs.color;
+                                        ctx.lineWidth = 1.6;
+                                        ctx.beginPath();
+                                        ctx.moveTo(lx, prevBottom - rootRect.top - 1.5);
+                                        ctx.lineTo(lx + ctx.measureText(segStr).width, prevBottom - rootRect.top - 1.5);
+                                        ctx.stroke();
+                                    }
+                                }
+                                lineStart = ci;
+                                prevTop = cr.top;
+                                prevLeft = cr.left;
+                                prevBottom = cr.bottom;
+                            }
+                        }
+                        const lastStr = text.slice(lineStart).replace(/\s+/g, " ").trim();
+                        if (lastStr && prevTop !== null) {
+                            const lx = prevLeft - rootRect.left;
+                            const ly = prevTop - rootRect.top + 1.2;
+                            ctx.fillText(lastStr, lx, ly);
+                            if (cs.textDecorationLine.includes("underline")) {
+                                ctx.strokeStyle = cs.color;
+                                ctx.lineWidth = 1.6;
+                                ctx.beginPath();
+                                ctx.moveTo(lx, prevBottom - rootRect.top - 1.5);
+                                ctx.lineTo(lx + ctx.measureText(lastStr).width, prevBottom - rootRect.top - 1.5);
+                                ctx.stroke();
+                            }
+                        }
+                        ctx.restore();
                     }
                 }
             }
@@ -1668,9 +2100,8 @@ function buildTwoPagePdfBlob(frontCanvas, backCanvas) {
     const jpg1 = dataUrlToUint8Array(frontCanvas.toDataURL("image/jpeg", 0.94));
     const jpg2 = dataUrlToUint8Array(backCanvas.toDataURL("image/jpeg", 0.94));
 
-    // 精确对应 1080 : 2044 撕下后独立加长罚单纸比例 (pt)
     const pw = 306;
-    const ph = 579;
+    const ph = 578;
     const iw = frontCanvas.width;
     const ih = frontCanvas.height;
 
@@ -1753,7 +2184,9 @@ sheetContextMenu.addEventListener("click", (e) => {
 
     const pageIdx = tornPagesList[activeDetachedListIdx];
     const cfg = getPageConfig(pageIdx);
-    const filePrefix = `LAPD_${cfg.serial}_${cfg.copyTitle.replace(/\s+/g, "_")}`;
+    const langTag = currentLang === "zh" ? "_ZH" : "";
+    const serialPart = cfg.serial ? `_${cfg.serial}` : "";
+    const filePrefix = `LAPD${serialPart}_${cfg.fileCopyTag}${langTag}`;
 
     if (action === "flip-detached") {
         toggleDetachedSide();
@@ -1762,7 +2195,7 @@ sheetContextMenu.addEventListener("click", (e) => {
 
     if (action === "save-png-current") {
         const side = isDetachedShowingBack ? "back" : "front";
-        const cvs = rasterizeSheetSideToCanvas(pageIdx, side, 1.5);
+        const cvs = rasterizeSheetSideToCanvas(pageIdx, side, 1.5, false);
         cvs.toBlob((blob) => {
             if (blob) triggerBlobDownload(blob, `${filePrefix}_${side.toUpperCase()}.png`);
         }, "image/png");
@@ -1770,17 +2203,17 @@ sheetContextMenu.addEventListener("click", (e) => {
     }
 
     if (action === "save-png-both") {
-        const frontCvs = rasterizeSheetSideToCanvas(pageIdx, "front", 1.5);
-        const backCvs = rasterizeSheetSideToCanvas(pageIdx, "back", 1.5);
-        const gap = 56;
+        const frontCvs = rasterizeSheetSideToCanvas(pageIdx, "front", 1.5, false);
+        const backCvs = rasterizeSheetSideToCanvas(pageIdx, "back", 1.5, false);
+        const gap = 64;
         const merged = document.createElement("canvas");
-        merged.width = frontCvs.width * 2 + gap * 3;
-        merged.height = frontCvs.height + gap * 2;
+        merged.width = frontCvs.width * 2 + gap;
+        merged.height = frontCvs.height;
         const mCtx = merged.getContext("2d");
-        mCtx.fillStyle = "#dbd5c9";
-        mCtx.fillRect(0, 0, merged.width, merged.height);
-        mCtx.drawImage(frontCvs, gap, gap);
-        mCtx.drawImage(backCvs, frontCvs.width + gap * 2, gap);
+        // 不绘制任何底色，除左右两张正反面纸张外其余区域 100% 全透明
+        mCtx.clearRect(0, 0, merged.width, merged.height);
+        mCtx.drawImage(frontCvs, 0, 0);
+        mCtx.drawImage(backCvs, frontCvs.width + gap, 0);
         merged.toBlob((blob) => {
             if (blob) triggerBlobDownload(blob, `${filePrefix}_FRONT_AND_BACK.png`);
         }, "image/png");
@@ -1788,31 +2221,28 @@ sheetContextMenu.addEventListener("click", (e) => {
     }
 
     if (action === "save-pdf") {
-        const frontCvs = rasterizeSheetSideToCanvas(pageIdx, "front", 1.5);
-        const backCvs = rasterizeSheetSideToCanvas(pageIdx, "back", 1.5);
+        const frontCvs = rasterizeSheetSideToCanvas(pageIdx, "front", 1.5, true);
+        const backCvs = rasterizeSheetSideToCanvas(pageIdx, "back", 1.5, true);
         const pdfBlob = buildTwoPagePdfBlob(frontCvs, backCvs);
         triggerBlobDownload(pdfBlob, `${filePrefix}.pdf`);
     }
 });
 
 /* ==========================================================================
-   10. 右侧加减号无损高清缩放引擎（彻底解决放大变模糊 & 缩小内容固定不变）
-       - effScale <= 1.0：从 1080×1872×DPR 超清 3D 纹理纯下采样，零拉伸失真且完全免疫最小字号限制
-       - effScale > 1.0 ：自动切换浏览器级原生 CSS zoom 矢量重绘，即使放大到 260% 依然与浏览器 Ctrl++ 同样锐利清晰
+   10. 右侧加减号零卡顿纯 GPU 缩放引擎
    ========================================================================== */
 const MIN_ZOOM = 0.55;
-const MAX_ZOOM = 2.6;
+const MAX_ZOOM = 2.4;
 const ZOOM_STEP = 0.2;
 
 let userZoom = 1.0;
 let panX = 0;
 let panY = 0;
-let lastUsedCssZoom = false;
 
 function getBaseFitScale() {
     const availH = Math.max(260, window.innerHeight - 64);
     const availW = Math.max(200, window.innerWidth - 230);
-    return Math.min(0.50, availH / (PAD_HEIGHT + 136), availW / (PAD_WIDTH + 90));
+    return Math.min(0.46, availH / (PAD_HEIGHT + 136), availW / (PAD_WIDTH + 90));
 }
 
 function clampPan() {
@@ -1836,22 +2266,7 @@ function applyZoomTransform() {
     }
 
     const effScale = getBaseFitScale() * userZoom;
-    const useCssZoom = effScale > 1.005;
-
-    if (useCssZoom !== lastUsedCssZoom) {
-        zoomStage.classList.add("no-zoom-anim");
-        lastUsedCssZoom = useCssZoom;
-        requestAnimationFrame(() => zoomStage.classList.remove("no-zoom-anim"));
-    }
-
-    if (useCssZoom) {
-        zoomStage.style.transform = "none";
-        zoomStage.style.zoom = effScale.toFixed(4);
-    } else {
-        zoomStage.style.zoom = "1";
-        zoomStage.style.transform = `scale(${effScale.toFixed(4)})`;
-    }
-
+    zoomStage.style.transform = `scale(${effScale.toFixed(4)})`;
     panStage.style.transform = `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px)`;
 
     const pct = Math.round(userZoom * 100);
@@ -1918,11 +2333,7 @@ padViewport.addEventListener("pointerdown", (e) => {
 });
 
 /* ==========================================================================
-   11. 纸面手势系统：
-       - 普通点击仅用于勾选、画圈或聚焦输入，不触发上翻
-       - 按住纸面往上拖 -> 实时掀起软纸并完成上翻
-       - 按住纸面往左/左下拖 -> 往左下方斜撕脱离（不碰上方顶卷）
-       - 点击上方已卷起的纸卷 (#rolled_top_loop) -> 保持点击翻回
+   11. 高响应纸面手势系统（全程纯 GPU transform/opacity 更新）
    ========================================================================== */
 nextBtn.addEventListener("click", () => flipNext(0));
 prevBtn.addEventListener("click", flipPrev);
@@ -1942,6 +2353,7 @@ function onSheetPointerDown(e) {
         id: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
+        invScale: 1 / Math.max(0.22, getBaseFitScale() * userZoom),
         onInteractive,
         mode: "idle", // "idle" | "tear" | "peelUp"
         liveMesh: null,
@@ -1973,28 +2385,26 @@ window.addEventListener("pointermove", (e) => {
         const tearThresh = sheetGesture.onInteractive ? -34 : -18;
         const upThresh = sheetGesture.onInteractive ? -32 : -16;
 
-        // 判定 1：向左 / 左下拖拽 -> 进入左下撕纸模式
         if (dx < tearThresh && dy >= -30 && Math.abs(dx) > Math.abs(dy) * 0.85) {
             sheetGesture.mode = "tear";
             if (document.activeElement && document.activeElement.matches(".pen-inp, .pen-area")) {
                 document.activeElement.blur();
             }
-        }
-        // 判定 2：正面按住往上拖拽 -> 进入实时柔性掀纸上翻模式
-        else if (!isViewingBookBack && activeFlips.length === 0 && dy < upThresh && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        } else if (!isViewingBookBack && activeFlips.length === 0 && dy < upThresh && Math.abs(dy) > Math.abs(dx) * 1.15) {
             sheetGesture.mode = "peelUp";
             if (document.activeElement && document.activeElement.matches(".pen-inp, .pen-area")) {
                 document.activeElement.blur();
             }
 
             const leavingIdx = currentIndex;
+            const cfg = getPageConfig(leavingIdx);
+            const mesh = acquireMesh(cfg);
+
             const nextIdx = findNextUntornIndex(leavingIdx, 1);
             currentIndex = nextIdx;
             renderBasePage(currentIndex);
 
             const targetRolledCount = getUntornFlippedIndices(currentIndex).length;
-            const cfg = getPageConfig(leavingIdx);
-            const mesh = acquireMesh(cfg);
             const prof = new Float32Array(STRIP_COUNT);
             computeRollAngles(targetRolledCount, 0, prof);
 
@@ -2004,12 +2414,10 @@ window.addEventListener("pointermove", (e) => {
         }
     }
 
-    // 执行左下撕纸实时跟随（顺时针下垂往左下移，背面保持 50% 50% 中心点防分裂）
     if (sheetGesture.mode === "tear") {
         const pullLeft = Math.min(0, dx);
         const pullRatio = Math.min(1, Math.abs(pullLeft) / 76);
-        const effScale = Math.max(0.22, getBaseFitScale() * userZoom);
-        const invScale = 1 / effScale;
+        const invScale = sheetGesture.invScale;
 
         const tx = pullLeft * invScale * 0.86;
         const ty = (Math.abs(pullLeft) * 0.62 + Math.max(0, dy) * 0.55) * invScale;
@@ -2019,12 +2427,11 @@ window.addEventListener("pointermove", (e) => {
             bookBackSheet.style.transform = `translate3d(${(-tx).toFixed(1)}px, ${ty.toFixed(1)}px, -120px) rotateY(180deg) rotateZ(${(-rot).toFixed(2)}deg)`;
         } else {
             basePage.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 7px) rotateZ(${rot.toFixed(2)}deg)`;
-            tearRipIndicator.style.width = `${(pullRatio * 100).toFixed(0)}%`;
+            tearRipIndicator.style.transform = `scaleX(${pullRatio.toFixed(3)})`;
         }
         return;
     }
 
-    // 执行往上拖拽实时柔性掀纸跟随
     if (sheetGesture.mode === "peelUp" && sheetGesture.liveMesh) {
         const dragUpPx = Math.max(0, -dy);
         const liveT = Math.min(0.46, dragUpPx / 240);
@@ -2062,7 +2469,7 @@ function cancelLivePeel(g) {
         rollProfile: prof,
         mesh,
         startTime: performance.now(),
-        duration: Math.max(180, startT * 520),
+        duration: Math.max(180, startT * 500),
         onComplete: () => {
             renderBasePage(leavingIdx);
             releaseMesh(mesh);
@@ -2093,7 +2500,7 @@ window.addEventListener("pointerup", (e) => {
             bookBackSheet.classList.add("is-tear-returning");
             basePage.style.transform = "";
             bookBackSheet.style.transform = "";
-            tearRipIndicator.style.width = "0%";
+            tearRipIndicator.style.transform = "scaleX(0)";
         }
         return;
     }
@@ -2116,7 +2523,7 @@ window.addEventListener("pointercancel", () => {
     padViewport.classList.remove("is-panning");
     basePage.style.transform = "";
     bookBackSheet.style.transform = "";
-    tearRipIndicator.style.width = "0%";
+    tearRipIndicator.style.transform = "scaleX(0)";
 });
 
 window.addEventListener("keydown", (e) => {
@@ -2162,16 +2569,15 @@ themeToggle.addEventListener("click", () => {
    12. 初始化启动
    ========================================================================== */
 (() => {
-    const rootStyle = document.documentElement.style;
-    const pTex = createCheapPaperTexture({ isCover: false });
-    const cTex = createCheapPaperTexture({ isCover: true });
-    paperGrainCanvas = pTex.canvas;
-    coverGrainCanvas = cTex.canvas;
+    paperGrainCanvas = createCheapPaperTexture({ isCover: false });
+    coverGrainCanvas = createCheapPaperTexture({ isCover: true });
+    const reversePrintCanvas = createRollBackPrintCanvas(currentLang);
 
-    rootStyle.setProperty("--paper-grain-url", pTex.url);
-    rootStyle.setProperty("--cover-grain-url", cTex.url);
-    rootStyle.setProperty("--reverse-print-url", createRollBackPrintUrl());
+    applyCanvasAsCssVar(paperGrainCanvas, "--paper-grain-url");
+    applyCanvasAsCssVar(coverGrainCanvas, "--cover-grain-url");
+    applyCanvasAsCssVar(reversePrintCanvas, "--reverse-print-url");
 
+    syncTemplatesAndUiLanguage(currentLang);
     initPoolsAndStaticLoop();
     renderBasePage(0);
     setRolledLoopAppearance(0);

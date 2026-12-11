@@ -207,19 +207,19 @@ body {
     box-shadow: var(--pad-desk-shadow);
 }
 
-/* 18 段顶卷已消耗 72 + 18*36 = 720px 纸长，剩余 2124 - 720 + 2 = 1406px */
+/* 13 段顶卷已消耗 72 + 13*50 = 722px 纸长，剩余 2124 - 722 + 2 = 1404px */
 .back-drape-sheet {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
-    height: 1406px;
+    height: 1404px;
     border-radius: 0 0 4px 4px;
     background-color: var(--drape-solid, #ceddc2);
     background-image:
         linear-gradient(180deg, rgba(22, 18, 14, 0.2) 0%, rgba(22, 18, 14, 0.08) 35%, rgba(22, 18, 14, 0.13) 100%),
         var(--paper-grain-url);
-    background-size: 100% 100%, 384px 384px;
+    background-size: 100% 100%, 256px 256px;
     transform: translate3d(0, 150px, -64px);
     will-change: transform;
 }
@@ -337,8 +337,8 @@ body {
     border-radius: 3px;
     background-color: var(--sheet-color, #ceddc2);
     transform: translate3d(0, 0, 3px);
-    /* 以左上撕裂根部为支点顺时针下垂往左下撕离，整张纸全程向下向左运动，绝不触碰上方纸卷 */
-    transform-origin: 0% 92px;
+    /* 沿 y=84px 顶部虚线孔左端为支点顺时针往左下斜撕脱离，留出上方残留纸根且不触碰顶卷 */
+    transform-origin: 0% 84px;
     cursor: grab;
     overflow: hidden;
     box-shadow:
@@ -377,27 +377,31 @@ body {
 
 .tear-rip-indicator {
     position: absolute;
-    top: 82px;
-    right: 0;
-    height: 8px;
-    width: 0%;
+    top: 83px;
+    left: 0;
+    height: 4px;
+    width: 100%;
+    transform-origin: 100% 50%;
+    transform: scaleX(0);
+    will-change: transform;
     background: repeating-linear-gradient(
         90deg,
-        rgba(28, 22, 16, 0.48) 0px,
-        rgba(28, 22, 16, 0.48) 7px,
-        rgba(255, 255, 255, 0.65) 7px,
-        rgba(255, 255, 255, 0.65) 12px
+        rgba(28, 22, 16, 0.56) 0px,
+        rgba(28, 22, 16, 0.56) 8px,
+        rgba(255, 255, 255, 0.72) 8px,
+        rgba(255, 255, 255, 0.72) 13px
     );
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 3px 7px rgba(0, 0, 0, 0.24);
     pointer-events: none;
     z-index: 6;
 }
 
-/* 微透残影层（全部绝对定位，绝不挤占正常内容文档流） */
+/* 微透残影层（移除昂贵的整页 filter:blur 离屏高斯渲染面，采用零开销 contain:strict 低不透明度散射叠加） */
 .next-page-bleed,
 .own-back-bleed {
     position: absolute;
     inset: 0;
+    contain: strict;
     pointer-events: none;
     user-select: none;
     z-index: 1;
@@ -410,36 +414,35 @@ body {
 .ghost-content {
     position: absolute !important;
     inset: 0 !important;
-    opacity: 0.036;
-    filter: blur(2.6px);
+    contain: strict;
+    opacity: 0.032;
     pointer-events: none;
     z-index: 1 !important;
 }
 
 .base-sheet.is-cover .ghost-content {
-    opacity: 0.022;
-    filter: blur(3.2px);
+    opacity: 0.02;
 }
 
 .ghost-mirror-content {
     position: absolute !important;
     inset: 0 !important;
+    contain: strict;
     transform: scaleX(-1);
-    opacity: 0.044;
-    filter: blur(2.4px);
+    opacity: 0.038;
     pointer-events: none;
     z-index: 1 !important;
 }
 
 .base-sheet.is-cover .ghost-mirror-content {
-    opacity: 0.02;
+    opacity: 0.018;
 }
 
 .cheap-paper-coat {
     position: absolute;
     inset: 0;
     background-image: var(--active-grain, var(--paper-grain-url));
-    background-size: 384px 384px;
+    background-size: 256px 256px;
     pointer-events: none;
     z-index: 2;
 }
@@ -458,7 +461,7 @@ body {
     height: var(--staple-fold-y);
     background-color: #ceddc2;
     background-image: var(--cover-grain-url);
-    background-size: 384px 384px;
+    background-size: 256px 256px;
     pointer-events: none;
     z-index: 4;
 }
@@ -535,6 +538,45 @@ body {
     line-height: 1.44;
 }
 
+/* 翻页条带与透底残影专用的零 Shadow-DOM 轻量静态手写值节点 */
+.pen-static-val {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--pen-font);
+    color: var(--item-ink, var(--pen-ink));
+    padding: 2px 8px;
+    font-size: 30px;
+    height: 38px;
+    line-height: 1.08;
+    letter-spacing: 0.4px;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.pen-static-val.inp-center,
+.pen-static-val.inp-inline-xs,
+.pen-static-val.inp-date-part,
+.pen-static-val.inp-date-yr,
+.pen-static-val.inp-decl-part,
+.pen-static-val.inp-decl-yr,
+.pen-static-val.inp-sig {
+    justify-content: center;
+}
+
+.pen-static-area {
+    display: block;
+    font-family: var(--pen-font);
+    color: var(--item-ink, var(--pen-ink));
+    padding: 2px 8px;
+    font-size: 33px;
+    line-height: 1.44;
+    width: 100%;
+    white-space: pre-wrap;
+    overflow: hidden;
+}
+
 .f-stack {
     display: flex;
     flex-direction: column;
@@ -551,7 +593,7 @@ body {
 
 .inp-inline-xs {
     display: inline-block;
-    width: 96px;
+    width: 86px;
     height: 33px;
     font-size: 28px;
     border-bottom: 2px solid var(--line);
@@ -665,21 +707,25 @@ body {
 /* ==========================================================================
    正面 1：绿色封面正面 (1080 × 1872，饱满紧凑还原 绿色正面.png)
    ========================================================================== */
+/* 固定在 y = 84px 的真实打孔撕纸虚线（撕下后上方 0~84px 会作为残留纸根留在订书钉上） */
 .perf-line {
+    position: absolute;
+    top: 84px;
+    left: 0;
     width: 100%;
-    border-top: 2.6px dashed rgba(45, 50, 44, 0.26);
-    margin-bottom: 10px;
-    flex-shrink: 0;
+    border-top: 2.4px dashed rgba(42, 46, 40, 0.34);
+    pointer-events: none;
 }
 
 .lapd-cover {
+    position: relative;
     width: 100%;
     height: 100%;
-    padding: 86px 44px 30px;
+    padding: 98px 44px 30px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
     color: rgba(34, 38, 33, 0.86);
     font-size: 19.5px;
     line-height: 1.26;
@@ -711,6 +757,19 @@ body {
 .cov-row .pen-inp {
     height: 44px;
     font-size: 32px;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+}
+
+/* 栏目标题保持一整行，避免「领用人姓名 / 警员编号」从字中间折断 */
+.cov-row .field-cell > span {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.cov-row > span:first-child {
+    white-space: nowrap;
 }
 
 .cov-row:last-child {
@@ -737,19 +796,8 @@ body {
     text-align: center;
     font-weight: 700;
     font-size: 28px;
-    line-height: 1.14;
-    letter-spacing: 1.2px;
-}
-
-.cov-stamp-no {
-    position: absolute;
-    right: 18px;
-    top: 8px;
-    font-family: "Arial Narrow", Arial, sans-serif;
-    font-size: 54px;
-    font-weight: 500;
-    letter-spacing: 2.6px;
-    color: rgba(58, 58, 56, 0.76);
+    line-height: 1.18;
+    letter-spacing: 1.4px;
 }
 
 .cov-p {
@@ -837,16 +885,17 @@ body {
    反面 1：绿色封面反面 (#ceddc2，上下均匀铺满无留空，还原 绿色反面1/2.png)
    ========================================================================== */
 .lapd-cover-back {
+    position: relative;
     width: 100%;
     height: 100%;
-    padding: 74px 48px 46px;
+    padding: 96px 48px 44px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
     color: rgba(38, 43, 37, 0.85);
-    font-size: 20.2px;
-    line-height: 1.4;
+    font-size: 20px;
+    line-height: 1.38;
 }
 
 .cb-list {
@@ -877,12 +926,13 @@ body {
     --ink: rgba(38, 38, 37, 0.84);
     --line: rgba(45, 45, 43, 0.68);
     --serial-ink: rgba(202, 86, 62, 0.86);
+    position: relative;
     width: 100%;
     height: 100%;
-    padding: 76px 34px 20px;
+    padding: 92px 34px 20px;
     display: flex;
     flex-direction: column;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
     color: var(--ink);
     font-size: 16.5px;
     line-height: 1.15;
@@ -897,7 +947,7 @@ body {
 }
 
 .tr-tiny {
-    font-family: "Arial Narrow", Arial, Helvetica, sans-serif;
+    font-family: "Arial Narrow", Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 15.5px;
     letter-spacing: -0.1px;
 }
@@ -1009,7 +1059,7 @@ body {
 
 .tr-court-list {
     padding: 7px 8px;
-    font-family: "Arial Narrow", Arial, Helvetica, sans-serif;
+    font-family: "Arial Narrow", Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 15.5px;
     line-height: 1.32;
     letter-spacing: -0.15px;
@@ -1077,10 +1127,11 @@ body {
     grid-template-columns: 70% 15% 15%;
 }
 
-.tr-veh-span {
-    display: flex;
-    justify-content: space-between;
-    padding-right: 18px;
+/* Vehicle License/VIN | State | Reg (mm/yy) 三个独立输入框并列（无虚线分隔） */
+.tr-veh-3inputs {
+    display: grid;
+    grid-template-columns: 56fr 18fr 26fr;
+    column-gap: 10px;
 }
 
 .tr-cols-addr {
@@ -1186,11 +1237,43 @@ body {
     min-width: 0;
 }
 
-.off-f .pen-inp {
+.off-f .pen-inp,
+.off-f .pen-static-val {
     height: 36px;
 }
 
-.off-f > span {
+/* DECL. DATE 三段带斜杠日期输入框 (mm / dd / yy) */
+.decl-date-group {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    gap: 2px;
+}
+
+.inp-decl-part {
+    width: 44px;
+    padding: 0 2px;
+    text-align: center;
+    font-size: 28px;
+}
+
+.inp-decl-yr {
+    width: 60px;
+    padding: 0 2px;
+    text-align: center;
+    font-size: 28px;
+}
+
+.decl-slash {
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 24px;
+    line-height: 1;
+    color: rgba(45, 45, 43, 0.72);
+    pointer-events: none;
+}
+
+.off-f > span:last-child {
     border-top: 2px solid var(--line);
     padding-top: 2px;
 }
@@ -1317,12 +1400,13 @@ body {
 }
 
 /* ==========================================================================
-   反面 2：白色联反面 (1080 × 1872，还原 白色反面.png 真实拇指印框比例)
+   反面 2：白色联反面 (还原 白色修正.png —— 左下角正向竖直排布 (Circle one) / RIGHT or LEFT / THUMB PRINT 方框)
    ========================================================================== */
 .white-back-page {
+    position: relative;
     width: 100%;
     height: 100%;
-    padding: 96px 60px 102px;
+    padding: 98px 64px 118px 78px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -1331,35 +1415,39 @@ body {
 .white-free-notes {
     flex: 1;
     width: 100%;
-    margin-bottom: 42px;
+    margin-bottom: 36px;
     font-size: 35px;
 }
 
 .wb-thumb-zone {
-    align-self: flex-end;
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding-right: 16px;
-}
-
-.wb-thumb-labels {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
+    align-self: flex-start;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 7px;
-    font-family: Arial, Helvetica, sans-serif;
-    font-size: 22px;
-    color: rgba(38, 40, 42, 0.84);
-    letter-spacing: 0.9px;
+    gap: 10px;
+}
+
+.wb-thumb-labels {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 3px;
+    font-family: Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 21px;
+    line-height: 1.25;
+    color: rgba(38, 40, 42, 0.86);
+    letter-spacing: 0.4px;
+}
+
+.wb-circle-one {
+    margin-bottom: 16px;
 }
 
 .wb-thumb-box {
-    width: 280px;
-    height: 308px;
-    border: 3px solid rgba(38, 40, 42, 0.82);
+    width: 248px;
+    height: 248px;
+    border: 3px solid rgba(38, 40, 42, 0.84);
     display: flex;
 }
 
@@ -1367,23 +1455,24 @@ body {
     width: 100%;
     height: 100%;
     text-align: center;
-    padding: 20px;
+    padding: 18px;
 }
 
 /* ==========================================================================
    反面 3：黄色联反面 (1080 × 1872，上下均匀铺满还原 黄色反面.png，消除多余留白)
    ========================================================================== */
 .yellow-back-page {
+    position: relative;
     width: 100%;
     height: 100%;
-    padding: 66px 42px 40px;
+    padding: 92px 42px 36px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
     color: rgba(42, 40, 36, 0.86);
-    font-size: 18.8px;
-    line-height: 1.33;
+    font-size: 18.6px;
+    line-height: 1.31;
 }
 
 .yb-hdr {
@@ -1512,50 +1601,54 @@ body {
 }
 
 /* ==========================================================================
-   反面 4：粉色联反面 (1080 × 1872，整页连贯铺满无中间断层，还原 粉色反面.png)
+   反面 4：粉色联反面 (进一步放大字号与版面占比，还原 粉色反面.png 饱满大字比例)
    ========================================================================== */
 .pink-back-page {
+    position: relative;
     width: 100%;
     height: 100%;
-    padding: 74px 46px 46px;
+    padding: 94px 24px 34px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    font-family: Calibri, Arial, Helvetica, sans-serif;
-    color: rgba(45, 36, 40, 0.85);
-    font-size: 22px;
-    line-height: 1.28;
+    font-family: Calibri, Arial, Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: rgba(40, 32, 36, 0.89);
+    font-size: 29.5px;
+    font-weight: 500;
+    line-height: 1.24;
+    letter-spacing: -0.2px;
 }
 
 .pb-matrix {
     display: grid;
-    grid-template-columns: 24% 22% 34% 20%;
-    row-gap: 16px;
-    margin-bottom: 12px;
+    grid-template-columns: 24% 21% 37% 18%;
+    font-size: 31px;
+    row-gap: 22px;
+    margin-bottom: 16px;
 }
 
 .pb-line {
     display: flex;
     align-items: baseline;
-    gap: 12px;
-    min-height: 64px;
+    gap: 10px;
+    min-height: 75px;
     white-space: nowrap;
 }
 
 .pb-line.pb-spread {
     justify-content: space-between;
-    padding-right: 18px;
+    padding-right: 8px;
 }
 
 .pb-line.pb-gap {
-    gap: 64px;
+    gap: 84px;
 }
 
 .pb-line-inp {
     flex: 1;
-    border-bottom: 2.2px solid rgba(45, 36, 40, 0.62);
-    height: 46px;
-    font-size: 33px;
+    border-bottom: 2.5px solid rgba(40, 32, 36, 0.68);
+    height: 52px;
+    font-size: 38px;
 }
 
 .pb-ruled-notes {
@@ -1565,21 +1658,70 @@ body {
 }
 
 .pb-note-row {
-    height: 96px;
-    border-bottom: 2.2px solid rgba(45, 36, 40, 0.64);
-    font-size: 36px;
+    height: 72px;
+    border-bottom: 2.4px solid rgba(40, 32, 36, 0.68);
+    font-size: 40px;
 }
 
 /* ==========================================================================
-   两个横着的金属订书钉 (1080 × 1872 超清坐标)
+   沿虚线撕下后留在订书钉处的残留纸根 (.torn-stubs-stack) 与两个横置金属订书钉
    ========================================================================== */
+.torn-stubs-stack {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 96px;
+    transform: translate3d(0, 0, 3.6px);
+    pointer-events: none;
+}
+
+.torn-stubs-stack.is-hidden {
+    display: none;
+}
+
+.torn-stub-piece {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: var(--stub-h, 84px);
+    background-color: var(--stub-color, #ceddc2);
+    background-image: var(--stub-grain, var(--paper-grain-url));
+    background-size: 256px 256px;
+    border-radius: 3px 3px 0 0;
+    /* 底部微孔打孔虚线平直撕口（半圆微孔豁口，非锯齿三角） */
+    -webkit-mask-image:
+        linear-gradient(#000, #000),
+        radial-gradient(circle at 6px 100%, transparent 0, transparent 2.6px, #000 2.9px);
+    -webkit-mask-size: 100% calc(100% - 4px), 12px 100%;
+    -webkit-mask-position: 0 0, 0 0;
+    -webkit-mask-repeat: no-repeat, repeat-x;
+    mask-image:
+        linear-gradient(#000, #000),
+        radial-gradient(circle at 6px 100%, transparent 0, transparent 2.6px, #000 2.9px);
+    mask-size: 100% calc(100% - 4px), 12px 100%;
+    mask-position: 0 0, 0 0;
+    mask-repeat: no-repeat, repeat-x;
+    filter: drop-shadow(0 2.4px 2.2px rgba(22, 18, 14, 0.25));
+}
+
+.torn-stub-piece::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-bottom: 2px dashed rgba(38, 34, 28, 0.26);
+}
+
 .staples-group {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
     height: 110px;
-    transform: translate3d(0, 0, 4.2px);
+    transform: translate3d(0, 0, 4.4px);
     pointer-events: none;
 }
 
@@ -1694,14 +1836,14 @@ body {
     transform: rotateX(0deg);
     background-color: var(--sheet-solid, #ffffff);
     background-image: var(--slice-grain, var(--paper-grain-url));
-    background-size: 384px 384px;
+    background-size: 256px 256px;
 }
 
 .strip-back {
     transform: rotateX(180deg);
     background-color: var(--sheet-back-solid, #faf9f6);
     background-image: var(--reverse-print-url), var(--slice-grain, var(--paper-grain-url));
-    background-size: 1080px 2124px, 384px 384px;
+    background-size: 1080px 2124px, 256px 256px;
 }
 
 .strip-custom-slice {
@@ -1815,6 +1957,30 @@ body {
     background: #3a5440;
     color: #ffffff;
     border-color: transparent;
+}
+
+/* 中英语言切换按钮 */
+.lang-switch-btn {
+    gap: 5px;
+    font-size: 12px;
+    letter-spacing: 0.3px;
+}
+
+.lang-tag {
+    opacity: 0.45;
+    font-weight: 600;
+    transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.lang-tag.is-active {
+    opacity: 1;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.lang-sep {
+    opacity: 0.32;
+    font-weight: 400;
 }
 
 /* 圆珠笔颜色切换器 */
@@ -2070,7 +2236,7 @@ body {
 
 .detached-card {
     width: var(--pad-width);
-    height: calc(var(--pad-height) - 80px);
+    height: calc(var(--pad-height) - 84px);
     position: relative;
     transform-style: preserve-3d;
     transform: scale(var(--detached-scale, 0.44));
@@ -2120,17 +2286,26 @@ body {
     transform: rotateY(180deg);
 }
 
-.torn-serrated-top {
+/* 独立纸张顶部的微孔虚线平直撕口（沿打孔虚线撕下的细密半圆微孔与短横纤维，非锯齿三角） */
+.torn-perf-top {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
-    height: 11px;
+    height: 6px;
     z-index: 6;
     pointer-events: none;
     background:
-        linear-gradient(135deg, rgba(25, 21, 18, 0.28) 25%, transparent 25%) -5.5px 0 / 11px 11px repeat-x,
-        linear-gradient(225deg, rgba(25, 21, 18, 0.28) 25%, transparent 25%) -5.5px 0 / 11px 11px repeat-x;
+        radial-gradient(circle at 6px 0px, rgba(20, 17, 14, 0.48) 0, rgba(20, 17, 14, 0.48) 2.3px, transparent 2.7px) 0 0 / 12px 6px repeat-x,
+        repeating-linear-gradient(
+            90deg,
+            transparent 0px,
+            transparent 3.5px,
+            rgba(38, 34, 28, 0.22) 3.5px,
+            rgba(38, 34, 28, 0.22) 8.5px,
+            transparent 8.5px,
+            transparent 12px
+        ) 0 0 / 12px 2px repeat-x;
 }
 
 .detached-tip {
@@ -2182,6 +2357,101 @@ body {
     height: 1px;
     background: var(--border-pill);
     margin: 3px 4px;
+}
+
+/* ==========================================================================
+   中文模式 (:root[data-lang="zh"]) 专属版式微调，确保与英文版视觉饱和度、行高及对齐 1:1 一致
+   ========================================================================== */
+:root[data-lang="zh"] .lapd-cover {
+    font-size: 20px;
+    line-height: 1.36;
+}
+
+:root[data-lang="zh"] .cov-book-inst {
+    font-size: 29px;
+    letter-spacing: 3.5px;
+    line-height: 1.24;
+}
+
+:root[data-lang="zh"] .cov-c-row {
+    font-size: 19.2px;
+    line-height: 1.38;
+}
+
+:root[data-lang="zh"] .cov-juv {
+    font-size: 19.2px;
+    line-height: 1.38;
+    gap: 14px;
+}
+
+:root[data-lang="zh"] .lapd-cover-back {
+    font-size: 20.2px;
+    line-height: 1.42;
+}
+
+:root[data-lang="zh"] .cb-juv-id {
+    font-size: 19.8px;
+    line-height: 1.38;
+}
+
+:root[data-lang="zh"] .tr130 {
+    font-size: 16.5px;
+    line-height: 1.18;
+}
+
+:root[data-lang="zh"] .tr-agency {
+    font-size: 21.5px;
+    letter-spacing: 1px;
+}
+
+:root[data-lang="zh"] .tr-court-list {
+    font-size: 15.5px;
+    line-height: 1.33;
+    letter-spacing: 0px;
+}
+
+:root[data-lang="zh"] .tr-warrant-bar {
+    font-size: 16.5px;
+    letter-spacing: 0.6px;
+}
+
+:root[data-lang="zh"] .tr-row {
+    font-size: 15.8px;
+}
+
+:root[data-lang="zh"] .tr-legal,
+:root[data-lang="zh"] .tr-foot-r {
+    font-size: 15.5px;
+    line-height: 1.22;
+}
+
+:root[data-lang="zh"] .wb-thumb-labels {
+    font-size: 22px;
+    letter-spacing: 1.2px;
+    line-height: 1.34;
+}
+
+:root[data-lang="zh"] .yellow-back-page {
+    font-size: 19.2px;
+    line-height: 1.35;
+}
+
+:root[data-lang="zh"] .yb-hdr {
+    letter-spacing: 3px;
+}
+
+:root[data-lang="zh"] .yb-sub {
+    font-size: 18px;
+    line-height: 1.34;
+}
+
+:root[data-lang="zh"] .pink-back-page {
+    font-size: 28.5px;
+    letter-spacing: 0.4px;
+}
+
+:root[data-lang="zh"] .pb-matrix {
+    font-size: 30px;
 }
 
 @media (max-width: 600px) {
