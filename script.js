@@ -910,7 +910,7 @@ function syncTemplatesAndUiLanguage(lang) {
     langOptZh.classList.toggle("is-active", lang === "zh");
     uiNextLabel.textContent = t.next;
     uiPrevLabel.textContent = t.prev;
-    uiPenLabel.textContent = t.pen;
+    if (uiPenLabel) uiPenLabel.textContent = t.pen;
     uiTornLabel.textContent = t.torn;
     uiBackPadLabel.textContent = t.backToPad;
     uiDetachedTip.innerHTML = t.detachedTip;

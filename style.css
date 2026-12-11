@@ -2111,64 +2111,59 @@ body {
     font-weight: 400;
 }
 
-/* 圆珠笔颜色切换器 */
-.pen-color-picker {
-    width: 100%;
+/* 右下角照片笔：整支藏在屏幕下沿，只露出笔头；选中的一支抬高 */
+.pen-corner {
+    position: fixed;
+    right: 18px;
+    bottom: 0;
+    z-index: 34;
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 5px;
-    padding: 2px 0;
-}
-
-.pen-picker-label {
-    font-size: 10.5px;
-    font-weight: 600;
-    color: var(--text-muted);
-}
-
-.pen-swatches {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    align-items: flex-end;
+    gap: 2px;
+    pointer-events: none;
 }
 
 .pen-swatch {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 2px solid transparent;
-    background: var(--btn-bg);
-    padding: 3px;
+    pointer-events: auto;
+    width: 86px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
     cursor: pointer;
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    transition: transform 0.15s ease, border-color 0.15s ease;
+    transform: translateY(66%);
+    z-index: 1;
+    transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.pen-swatch:hover {
-    transform: scale(1.08);
+.pen-swatch:hover:not(.is-selected) {
+    transform: translateY(61%);
+}
+
+.pen-swatch:focus {
+    outline: none;
+}
+
+.pen-swatch:focus-visible {
+    outline: 2px solid rgba(25, 59, 138, 0.45);
+    outline-offset: 3px;
 }
 
 .pen-swatch.is-selected {
-    border-color: var(--text-primary);
-    transform: scale(1.08);
+    transform: translateY(54%);
+    z-index: 2;
 }
 
-.swatch-core {
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
+.pen-photo {
+    display: block;
+    width: 86px;
+    height: auto;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    filter: drop-shadow(-3px 4px 3px rgba(24, 18, 12, 0.32));
 }
 
-.swatch-blue {
-    background: #193b8a;
-}
-
-.swatch-black {
-    background: #1e2022;
-}
 
 .torn-tray-btn.is-hidden {
     display: none;

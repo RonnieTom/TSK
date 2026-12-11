@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Homemade+Apple&family=Kalam:wght@400;700&family=Liu+Jian+Mao+Cao&family=Long+Cang&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./style.css?v=boardedge">
-    <script src="./script.js?v=boardedge" defer></script>
+    <link rel="stylesheet" href="./style.css?v=penup">
+    <script src="./script.js?v=penphoto" defer></script>
 </head>
 
 <body>
@@ -67,21 +67,6 @@
                     <span class="lang-sep">/</span>
                     <span id="lang_opt_zh" class="lang-tag">中</span>
                 </button>
-
-                <div class="dock-divider" aria-hidden="true"></div>
-
-                <!-- 圆珠笔颜色选择（蓝色 / 黑色） -->
-                <div class="pen-color-picker" role="group" aria-label="选择圆珠笔颜色">
-                    <span id="ui_pen_label" class="pen-picker-label">Ink</span>
-                    <div class="pen-swatches">
-                        <button type="button" class="pen-swatch is-selected" data-pen="blue" aria-label="蓝色圆珠笔" title="蓝色圆珠笔">
-                            <span class="swatch-core swatch-blue"></span>
-                        </button>
-                        <button type="button" class="pen-swatch" data-pen="black" aria-label="黑色圆珠笔" title="黑色圆珠笔">
-                            <span class="swatch-core swatch-black"></span>
-                        </button>
-                    </div>
-                </div>
 
                 <!-- 已撕下的独立罚单入口（撕下纸张后出现） -->
                 <button type="button" id="torn_tray_btn" class="ctrl-btn torn-tray-btn is-hidden" title="查看已撕下的独立纸张">
@@ -194,6 +179,16 @@
                 </button>
             </div>
         </aside>
+
+        <!-- 右下角只露出笔头，点选后该支抬起 -->
+        <div class="pen-corner" role="group" aria-label="选择圆珠笔颜色">
+            <button type="button" class="pen-swatch is-selected" data-pen="blue" aria-label="蓝色圆珠笔" title="蓝色圆珠笔">
+                <img class="pen-photo" src="./蓝色.png" alt="" draggable="false">
+            </button>
+            <button type="button" class="pen-swatch" data-pen="black" aria-label="黑色圆珠笔" title="黑色圆珠笔">
+                <img class="pen-photo" src="./黑色.png" alt="" draggable="false">
+            </button>
+        </div>
 
         <!-- =================================================================
              撕下后的独立纸张查看舞台
