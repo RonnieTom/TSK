@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAPD Notice to Appear - 拟真手写可撕罚单本</title>
+    <!-- 兼容英文/符号与中文的圆珠笔风格手写字体（非阻塞加载，离线自动回退系统手写楷体） -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Long+Cang&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./style.css">
+    <script src="./script.js" defer></script>
+</head>
+
+<body>
+    <main class="app-shell">
+        <!-- 右上角明暗桌面切换 -->
+        <button type="button" id="theme_toggle" class="icon-btn theme-floating-btn" aria-label="切换桌面明暗" title="切换桌面明暗">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+        </button>
+
+        <!-- 左侧：翻页、翻转看背面与已撕纸夹悬浮栏 -->
+        <aside class="side-dock left-dock" aria-label="翻页与翻转控制">
+            <div class="dock-card left-controls-card">
+                <button type="button" id="next_btn" class="ctrl-btn ctrl-btn-primary" aria-label="往上往后翻下一页" title="往上往后翻（↑）">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m18 15-6-6-6 6"></path>
+                    </svg>
+                    <span>上翻</span>
+                </button>
+
+                <div id="page_indicator" class="page-indicator" aria-live="polite">
+                    <span id="indicator_dot" class="indicator-dot" style="background-color: #ceddc2;"></span>
+                    <span id="indicator_text" class="indicator-text">封面<br>#ceddc2</span>
+                </div>
+
+                <button type="button" id="prev_btn" class="ctrl-btn" disabled aria-label="往回翻上一页" title="翻回上一页（↓）">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"></path>
+                    </svg>
+                    <span>翻回</span>
+                </button>
+
+                <div class="dock-divider" aria-hidden="true"></div>
+
+                <!-- 翻转整本查看翻上去那一页的背面 -->
+                <button type="button" id="flip_book_back_btn" class="ctrl-btn ctrl-btn-accent" disabled title="先上翻一页即可翻转本子查看该页背面">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+                        <path d="M21 3v5h-5"></path>
+                        <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+                        <path d="M8 16H3v5"></path>
+                    </svg>
+                    <span id="flip_book_back_label">看背面</span>
+                </button>
+
+                <div class="dock-divider" aria-hidden="true"></div>
+
+                <!-- 圆珠笔颜色选择（蓝色 / 黑色） -->
+                <div class="pen-color-picker" role="group" aria-label="选择圆珠笔颜色">
+                    <span class="pen-picker-label">笔色</span>
+                    <div class="pen-swatches">
+                        <button type="button" class="pen-swatch is-selected" data-pen="blue" aria-label="蓝色圆珠笔" title="蓝色圆珠笔">
+                            <span class="swatch-core swatch-blue"></span>
+                        </button>
+                        <button type="button" class="pen-swatch" data-pen="black" aria-label="黑色圆珠笔" title="黑色圆珠笔">
+                            <span class="swatch-core swatch-black"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 已撕下的独立罚单入口（撕下纸张后出现） -->
+                <button type="button" id="torn_tray_btn" class="ctrl-btn torn-tray-btn is-hidden" title="查看已撕下的独立纸张">
+                    <span>已撕 (<span id="torn_count">0</span>)</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- 中间：全屏纯净留给罚单本本身 -->
+        <section id="pad_viewport" class="pad-viewport" aria-label="罚单本展示区">
+            <div id="pan_stage" class="pan-stage">
+                <div id="zoom_stage" class="zoom-stage">
+                    <div id="pad_scene" class="pad-scene">
+                        <div id="flip_book" class="ticket-pad">
+                            <!-- 纸叠底层桌面投影面 -->
+                            <div class="pad-bottom-sheet" aria-hidden="true"></div>
+
+                            <!-- 翻转本子后展示在背面的「刚翻上去那张纸的反面」（可勾选、可手写、也可向左拽撕下） -->
+                            <div id="book_back_sheet" class="book-back-sheet is-hidden">
+                                <div id="book_back_ghost" class="sheet-content ghost-mirror-content" aria-hidden="true"></div>
+                                <div class="cheap-paper-coat" aria-hidden="true"></div>
+                                <div id="book_back_content" class="sheet-content"></div>
+                            </div>
+
+                            <!-- 正面视角时翻到本子背面的薄纸垂落层（不透明实色纸面） -->
+                            <div id="back_drape_sheet" class="back-drape-sheet is-hidden" aria-hidden="true"></div>
+
+                            <!-- 四周真实 3D 裁切纸叠厚度边 -->
+                            <div class="paper-stack-top" aria-hidden="true"></div>
+                            <div class="paper-stack-bottom" aria-hidden="true"></div>
+                            <div class="paper-stack-left" aria-hidden="true"></div>
+                            <div class="paper-stack-right" aria-hidden="true"></div>
+
+                            <!-- 当前静止展示在正面的纸张（仅在此平铺纸面上微微透出本页背面与底下下一页内容） -->
+                            <div id="base_page" class="base-sheet is-cover" style="--sheet-color: #ceddc2;">
+                                <!-- 1. 底下下一页的极微弱透底色与漫散射残影 -->
+                                <div id="next_page_bleed" class="next-page-bleed" aria-hidden="true">
+                                    <div id="next_page_ghost_content" class="sheet-content ghost-content"></div>
+                                </div>
+
+                                <!-- 2. 本页自身反面印刷透过薄纸的极微弱水平镜像残影 -->
+                                <div id="own_back_bleed" class="own-back-bleed" aria-hidden="true">
+                                    <div id="own_back_ghost_content" class="sheet-content ghost-mirror-content"></div>
+                                </div>
+
+                                <!-- 3. 粗糙廉价草浆纸纤维与透光不匀云斑层 -->
+                                <div class="cheap-paper-coat" aria-hidden="true"></div>
+
+                                <!-- 仅在第一页翻起前半段临时保持钉位上方 22px 的第一页纸面 -->
+                                <div id="cover_top_pinned" class="cover-top-pinned is-hidden" aria-hidden="true"></div>
+
+                                <!-- 左滑撕纸时的顶部锯齿撕裂裂口线提示 -->
+                                <div id="tear_rip_indicator" class="tear-rip-indicator" aria-hidden="true"></div>
+
+                                <!-- 当前页正面可手写/勾选的印刷内容 -->
+                                <div id="base_page_content" class="sheet-content"></div>
+
+                                <!-- 纯 GPU 位移合成的翻页动态漫射阴影 -->
+                                <div class="flip-shadow-clip" aria-hidden="true">
+                                    <div id="flip_cast_shadow" class="flip-cast-shadow"></div>
+                                </div>
+                            </div>
+
+                            <!-- 两个横着的金属订书钉（仅在第一页可见，往后翻页即被纸卷盖住） -->
+                            <div id="staples_group" class="staples-group" aria-hidden="true">
+                                <div class="staple staple-left">
+                                    <span class="staple-pinhole pinhole-l"></span>
+                                    <span class="staple-wire"></span>
+                                    <span class="staple-pinhole pinhole-r"></span>
+                                </div>
+                                <div class="staple staple-right">
+                                    <span class="staple-pinhole pinhole-l"></span>
+                                    <span class="staple-wire"></span>
+                                    <span class="staple-pinhole pinhole-r"></span>
+                                </div>
+                            </div>
+
+                            <!-- 翻过去后驻留在订书钉下方的 J 形渐大 3D 软纸圆卷（实色不透，点击可翻回） -->
+                            <div id="rolled_top_loop" class="rolled-top-loop is-hidden" title="点击翻回上一页"></div>
+
+                            <!-- 预分配对象池化的多段柔性薄纸 3D 动画层 -->
+                            <div id="flip_layer" class="flip-layer"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 右侧：加减号放大缩小悬浮栏 -->
+        <aside class="side-dock right-dock" aria-label="缩放控制">
+            <div class="dock-card zoom-controls-card">
+                <button type="button" id="zoom_in_btn" class="zoom-btn" aria-label="放大" title="放大（+）">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14"></path>
+                    </svg>
+                </button>
+
+                <button type="button" id="zoom_reset_btn" class="zoom-readout" aria-label="重置缩放比例" title="点击重置为 100%">
+                    100%
+                </button>
+
+                <button type="button" id="zoom_out_btn" class="zoom-btn" aria-label="缩小" title="缩小（-）">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+                        <path d="M5 12h14"></path>
+                    </svg>
+                </button>
+            </div>
+        </aside>
+
+        <!-- =================================================================
+             撕下后的独立纸张查看舞台（可翻转正反面、继续手写、右键下载 PDF / PNG）
+             ================================================================= -->
+        <div id="detached_overlay" class="detached-overlay is-hidden" role="dialog" aria-label="独立撕下纸张查看">
+            <div class="detached-toolbar">
+                <button type="button" id="detached_prev_torn" class="detached-nav-btn" title="上一张已撕纸">‹</button>
+                <span id="detached_title" class="detached-title">J035941 · COURT COPY</span>
+                <button type="button" id="detached_next_torn" class="detached-nav-btn" title="下一张已撕纸">›</button>
+
+                <button type="button" id="detached_flip_btn" class="detached-action-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m17 2 4 4-4 4"></path>
+                        <path d="M3 11v-1a4 4 0 0 1 4-4h14"></path>
+                        <path d="m7 22-4-4 4-4"></path>
+                        <path d="M21 13v1a4 4 0 0 1-4 4H3"></path>
+                    </svg>
+                    <span id="detached_flip_label">看反面</span>
+                </button>
+
+                <button type="button" id="detached_close_btn" class="detached-action-btn detached-close-btn">
+                    返回罚单本
+                </button>
+            </div>
+
+            <div id="detached_stage" class="detached-stage">
+                <div id="detached_card" class="detached-card">
+                    <!-- 独立纸张正面 -->
+                    <div id="detached_front_face" class="detached-face detached-front">
+                        <div class="torn-serrated-top" aria-hidden="true"></div>
+                        <div id="detached_front_ghost" class="sheet-content ghost-mirror-content" aria-hidden="true"></div>
+                        <div class="cheap-paper-coat" aria-hidden="true"></div>
+                        <div id="detached_front_content" class="sheet-content"></div>
+                    </div>
+
+                    <!-- 独立纸张反面 -->
+                    <div id="detached_back_face" class="detached-face detached-back">
+                        <div class="torn-serrated-top" aria-hidden="true"></div>
+                        <div id="detached_back_ghost" class="sheet-content ghost-mirror-content" aria-hidden="true"></div>
+                        <div class="cheap-paper-coat" aria-hidden="true"></div>
+                        <div id="detached_back_content" class="sheet-content"></div>
+                    </div>
+                </div>
+            </div>
+
+            <p class="detached-tip">可直接点击勾选或书写 · <strong>右键点击纸面</strong>可保存为 PNG 或双面 PDF</p>
+        </div>
+
+        <!-- 独立纸张右键下载菜单 -->
+        <div id="sheet_context_menu" class="sheet-context-menu is-hidden" role="menu">
+            <button type="button" data-action="save-png-current" role="menuitem">保存当前面为 PNG 图片</button>
+            <button type="button" data-action="save-png-both" role="menuitem">保存正反双面并排 PNG</button>
+            <button type="button" data-action="save-pdf" role="menuitem">导出保存正反双面 PDF</button>
+            <div class="ctx-sep"></div>
+            <button type="button" data-action="flip-detached" role="menuitem">翻转查看另一面</button>
+        </div>
+    </main>
+
+    <!-- =====================================================================
+         正面模板 1：绿色封面正面 (#ceddc2) —— 还原 绿色正面.png（带可手写领用栏）
+         ===================================================================== -->
+    <template id="tpl-cover-front">
+        <div class="lapd-cover">
+            <div class="perf-line" aria-hidden="true"></div>
+
+            <div class="cov-box">
+                <div class="cov-box-hdr">
+                    <div>LOS ANGELES POLICE DEPARTMENT</div>
+                    <div>NOTICE TO APPEAR (TRAFFIC)</div>
+                </div>
+                <div class="cov-row">
+                    <span class="field-cell"><span>NAME</span><input type="text" class="pen-inp" data-field="cov_name"></span>
+                    <span class="field-cell"><span>SERIAL NO.</span><input type="text" class="pen-inp" data-field="cov_serial"></span>
+                </div>
+                <div class="cov-row">
+                    <span>SUPERVISOR APPROVING</span>
+                    <span class="field-cell"><input type="text" class="pen-inp" data-field="cov_sup1"></span>
+                </div>
+                <div class="cov-row">
+                    <span>RE-ISSUED TO</span>
+                    <span class="field-cell"><input type="text" class="pen-inp" data-field="cov_reissue"></span>
+                </div>
+                <div class="cov-row">
+                    <span>SUPERVISOR APPROVING</span>
+                    <span class="field-cell"><input type="text" class="pen-inp" data-field="cov_sup2"></span>
+                </div>
+            </div>
+
+            <div class="cov-title-bar">
+                <div class="cov-book-inst">BOOK<br>INSTRUCTIONS</div>
+                <div class="cov-stamp-no">J035941</div>
+            </div>
+
+            <p class="cov-p">
+                <strong>1. ADULTS</strong> - Cite all adults to appear according to the issued appearance date schedule at the appropriate Traffic Court:
+            </p>
+
+            <div class="cov-courts">
+                <div class="cov-courts-hdr">
+                    <span>VIOLATION LOCATION</span>
+                    <span>COURT LOCATIONS</span>
+                </div>
+                <div class="cov-c-row">
+                    <div>All Central Bureau Areas, 77th Street, Southeast, Hollywood, Southwest, Wilshire and Olympic Areas</div>
+                    <div>Metropolitan Courthouse<br>1945 South Hill Street,<br>Los Angeles, 90007</div>
+                </div>
+                <div class="cov-c-row cov-c-3col">
+                    <div>West Valley, Devonshire, Mission, and Foothill Areas (and Topanga Area violations occurring north of Roscoe Blvd)</div>
+                    <div class="cov-mid-col">
+                        <div>Infractions &amp; 12500(a) CVC Violations:</div>
+                        <div class="mt-gap">All other traffic Misdemeanors to:</div>
+                    </div>
+                    <div>
+                        <div>Chatsworth Courthouse<br>9425 Penfield Avenue,<br>Chatsworth, 91311</div>
+                        <div class="mt-gap">San Fernando Court<br>900 Third Street<br>San Fernando, 91340</div>
+                    </div>
+                </div>
+                <div class="cov-c-row">
+                    <div>Van Nuys and North Hollywood Areas (and Topanga Area violations occurring south of Roscoe Blvd.)</div>
+                    <div>Van Nuys Courthouse West<br>14400 Erwin Street Mall,<br>2nd Floor, Van Nuys, 91401</div>
+                </div>
+                <div class="cov-c-row">
+                    <div class="cov-harbor">Harbor Area Only</div>
+                    <div>Long Beach Courthouse<br>275 Magnolia Avenue,<br>Long Beach, 90802</div>
+                </div>
+                <div class="cov-c-row cov-c-3col">
+                    <div>West Los Angeles and Pacific Areas</div>
+                    <div class="cov-mid-col">
+                        <div>Infractions &amp; 12500(a) CVC Violations:</div>
+                        <div class="mt-gap">All other traffic Misdemeanors <u>on date</u> to:</div>
+                    </div>
+                    <div>
+                        <div>Beverly Hills Courthouse<br>9355 Burton Way<br>Beverly Hills, 90210</div>
+                        <div class="mt-gap">Airport Courthouse<br>11701 South La Cienega Blvd.,<br>Los Angeles, 90045</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="cov-juv">
+                <p><strong>2. JUVENILES - All vehicle infractions for youth under the age of eighteen (18)</strong> shall be sent to the adult traffic court to be handled and processed in the same manner as adult traffic citations.</p>
+                <p><strong>JUVENILES - All other citations (i.e., non-traffic violations, misdemeanors)</strong><br>Check the “To Be Notified” box at the top of the citation and inform the juvenile that the Probation Department will notify them by mail.</p>
+                <p><strong>JUVENILES - Completed traffic citations issued for misdemeanor Vehicle Code Sections, or any other non-traffic infractions including LAMC, PC, H&amp;S, or B&amp;P violations (which citation are allowed),</strong> shall be mailed by the issuing division directly to:</p>
+                <div class="cov-probation">
+                    Los Angeles County Probation Department<br>
+                    Juvenile Citation Diversion Program<br>
+                    6640 Van Nuys Blvd., Suite 200<br>
+                    Van Nuys, CA 91405
+                </div>
+                <p class="cov-phone">For questions, call (818) 901-3001 or (818) 901-3002, M-F 0900 to 1530 hours</p>
+                <p class="cov-under"><strong>JUVENILES - Officers must obtain a Non-Arrest DR number on all non-traffic LAMC, PC, H&amp;S, and B&amp;P Code violations where citations are issued.</strong></p>
+            </div>
+
+            <div class="cov-return">
+                <div class="cov-return-title">FINDER, PLEASE RETURN THIS BOOK TO THE NEAREST POLICE STATION</div>
+                <div class="cov-return-ver">04.50.00 (02/24)</div>
+            </div>
+        </div>
+    </template>
+
+    <!-- =====================================================================
+         反面模板 1：绿色封面反面 (#ceddc2) —— 还原 绿色反面1.png + 绿色反面2下面.png
+         ===================================================================== -->
+    <template id="tpl-cover-back">
+        <div class="lapd-cover-back">
+            <p><strong>CORRECTABLE VIOLATIONS:</strong> When a violation does not show evidence of fraud or persistent neglect, has not presented and does not present an immediate safety hazard, AND, the violator agrees to, and is able to promptly correct the condition, the following Vehicle Code Sections <strong>may</strong> be dismissed by the Court on proof of correction and payment of a fee to the court:</p>
+            <ul class="cb-list">
+                <li>Any registration infraction listed in Division 3;</li>
+                <li>Any driver license infraction listed in Division 6, Section 12951(a) (Driver license not in possession); and,</li>
+                <li>Any equipment infraction listed in Divisions 12, 13, 14.8, 16, 16.5, and 16.7, and Section 21201 (Bicycle equipment).</li>
+            </ul>
+
+            <p><strong>NOTE: There are exceptions to the above criteria, which are listed in the Citation Guide, Form 16.65.00.</strong></p>
+
+            <p><strong>CERTIFYING CORRECTIONS:</strong> Officers (other than those assigned to the Specialized Enforcement Section, Emergency Operations Division (SES/EOD), shall not certify (sign off) violations as being corrected. Driver license and registration violations may be certified as corrected by the Department of Motor Vehicles or any clerk of a court. Equipment violations may be certified as corrected as noted on the reverse of the violator's copy.</p>
+
+            <p><strong>HAZARDOUS MATERIAL:</strong> Any vehicle transporting hazardous materials as defined in Section 353 CVC and 2452 CVC.</p>
+
+            <p><strong>COMMERCIAL VEHICLE:</strong> Section 15210(b) CVC defines a commercial vehicle as a motor vehicle or combination of motor vehicles used to transport passengers or property, and:</p>
+            <ul class="cb-list">
+                <li>Has a gross combination weight rating of 26,001 or more pounds; or,</li>
+                <li>Has a gross vehicle weight rating of 26,001 or more pounds; or,</li>
+                <li>Is designed to transport 16 or more persons, including the driver; or,</li>
+                <li>Is used in the transportation of hazardous materials.</li>
+            </ul>
+
+            <div class="cb-hr"></div>
+
+            <p><strong>OTHER MISCELLANEOUS ITEMS:</strong></p>
+            <ul class="cb-list">
+                <li>List the most serious violations first.</li>
+                <li>TRANSIENT: Use “1942 Transient” for the address location.</li>
+                <li><strong>DO NOT QUOTE BAIL OR STATE THAT A COURTESY NOTICE WILL BE MAILED.</strong></li>
+                <li>Do not change any information on the court copy without changing the same information on the violator's copy. This is a Misdemeanor (see 40500(d) CVC).</li>
+                <li>Use civilian time only.</li>
+                <li>Check the appropriate court, as reflected on the Violation and Court Location Schedule found on the Citation Book cover.</li>
+                <li><strong>Employer's Vehicle:</strong> If an officer wishes to enforce Section 16028(a) CVC when an employee is driving an employer's vehicle, they must follow “Owner's Responsibility” procedures. The issuance of an Owner's Responsibility” traffic citation is restricted to Specialized Enforcement Section (SES – commercial enforcement) personnel only. Personnel trained by the SES in Owner's Responsibility enforcement may also utilize this procedure if/when the SES agrees to handle the follow-up duties inherent in this procedure.</li>
+                <li><strong>Out-of-State Vehicles:</strong> 16028 CVC applies only to vehicles required to be registered in California. Do not take enforcement action for no proof of financial responsibility when an out-of-state vehicle is involved.</li>
+                <li><strong>Commercial Vehicles:</strong> Certain out-of-state commercial vehicles are required to be registered in California. This registration, and proof of financial responsibility, is evidenced by a Uniform Identification Cab Card issued by the Public Utilities Commission. Other out-of-state commercial vehicles are not required to be registered in California due to reciprocity agreements. Enforcement of 16028(a) CVC on out-of-state commercial vehicle is limited to officers assigned to the SES/EOD.</li>
+            </ul>
+
+            <div class="cb-juv-id">
+                <div class="tr-b">Identification of Juvenile Violators - Prior to Issuance of Citation:</div>
+                <p>Officers should make a reasonable effort to properly identify juvenile violators prior to the issuance of a citation. If the juvenile cannot provide satisfactory ID, officers should consider verifying the juvenile's identity via the parent/guardian, school, or other means in order to help identify the juvenile. Additionally, officers may ask the juvenile to call their parent/guardian or other responsible person on their own cell phone (if in possession) to verify the identification information provided.</p>
+            </div>
+        </div>
+    </template>
+
+    <!-- =====================================================================
+         正面模板 2：白 / 黄 / 粉三联罚单通用正面（全部复选框可手写勾选、全部栏位可手写输入、M/I 可手写圈选）
+         ===================================================================== -->
+    <template id="tpl-citation-front">
+        <div class="tr130">
+            <div class="perf-line" aria-hidden="true"></div>
+
+            <div class="tr-hdr">
+                <span class="tr-agency">LOS ANGELES POLICE DEPARTMENT / CITY OF LOS ANGELES</span>
+                <span class="tr-serial js-serial">J035941</span>
+            </div>
+
+            <div class="tr-main-box">
+                <div class="tr-notice-split">
+                    <div class="tr-notice-l">
+                        <div class="tr-b">NOTICE TO:</div>
+                        <div class="tr-appear-line">
+                            <span><span class="pen-chk" data-chk="appear"></span> APPEAR IN COURT AT <input type="text" class="pen-inp inp-inline-xs" data-field="court_time"></span>
+                            <span class="tr-ampm"><span class="pen-chk" data-chk="ap_am"></span> AM<br><span class="pen-chk" data-chk="ap_pm"></span> PM</span>
+                            <span class="tr-b">ON:</span>
+                        </div>
+                        <div class="tr-or">OR</div>
+                        <div class="tr-b"><span class="pen-chk" data-chk="respond"></span> RESPOND TO CITATION BEFORE:</div>
+                        <div class="tr-date-line">
+                            <strong>DATE:</strong>
+                            <input type="text" class="pen-inp inp-date-part" data-field="dt_m" maxlength="4"> /
+                            <input type="text" class="pen-inp inp-date-part" data-field="dt_d" maxlength="4"> /
+                            <input type="text" class="pen-inp inp-date-yr" data-field="dt_y" maxlength="6">
+                        </div>
+                        <div class="tr-see-back">
+                            <em>See back for detailed instructions</em>
+                            <span class="tr-arrow">➡</span>
+                        </div>
+                        <div class="tr-notify"><span class="pen-chk" data-chk="notified"></span> To be notified</div>
+                    </div>
+
+                    <div class="tr-notice-r">
+                        <div class="tr-court-list">
+                            <div class="tr-court-tel">✆(213) 633-6300 • www.lacourt.org</div>
+                            <div><span class="pen-chk" data-chk="ct_1"></span> San Fernando, 900 Third Street, San Fernando, 91340</div>
+                            <div><span class="pen-chk" data-chk="ct_2"></span> Chatsworth, 9425 Penfield Avenue, Chatsworth, 91311</div>
+                            <div><span class="pen-chk" data-chk="ct_3"></span> Airport, 11701 South La Cienega Boulevard, Los Angeles, 90045</div>
+                            <div><span class="pen-chk" data-chk="ct_4"></span> Van Nuys, 14400 Erwin Street Mall, 2nd Floor, Van Nuys, 91401</div>
+                            <div><span class="pen-chk" data-chk="ct_5"></span> Beverly Hills, 9355 Burton Way, Beverly Hills, 90210</div>
+                            <div><span class="pen-chk" data-chk="ct_6"></span> East Los Angeles, 4848 East Civic Way, Los Angeles, 90022</div>
+                            <div><span class="pen-chk" data-chk="ct_7"></span> Metropolitan, 1945 South Hill Street, Los Angeles, 90007</div>
+                            <div><span class="pen-chk" data-chk="ct_8"></span> Long Beach, 275 Magnolia Avenue, Long Beach, 90802</div>
+                        </div>
+                        <div class="tr-warrant-bar">
+                            ACT BY THIS DATE TO AVOID A<br>WARRANT <em>OR</em> ADDED FEES
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 驾驶人与车辆信息栏（每格均可点击直接手写） -->
+                <div class="tr-row tr-cols-5">
+                    <div class="f-stack"><span>Date of Violation <em>(mm/dd/yy)</em></span><input type="text" class="pen-inp" data-field="vio_date"></div>
+                    <div class="f-stack"><span>Time <span class="pen-chk" data-chk="v_am"></span>AM <span class="pen-chk" data-chk="v_pm"></span>PM</span><input type="text" class="pen-inp" data-field="vio_time"></div>
+                    <div class="f-stack"><span>Driver's License Number <em>(all states)</em></span><input type="text" class="pen-inp" data-field="dl_no"></div>
+                    <div class="f-stack"><span>Class</span><input type="text" class="pen-inp" data-field="dl_cls"></div>
+                    <div class="f-stack"><span>State</span><input type="text" class="pen-inp" data-field="dl_st"></div>
+                </div>
+                <div class="tr-row">
+                    <div class="f-stack"><span>Name <em>(first, middle, last)</em></span><input type="text" class="pen-inp" data-field="full_name"></div>
+                </div>
+                <div class="tr-row">
+                    <div class="f-stack"><span>Current Address <em>(no., street, city, state, zip)</em></span><input type="text" class="pen-inp" data-field="cur_addr"></div>
+                </div>
+                <div class="tr-row tr-cols-dob">
+                    <div class="f-stack"><span>Date of Birth <em>(mm/dd/yy)</em></span><input type="text" class="pen-inp" data-field="dob"></div>
+                    <div class="f-stack"><span>Parent/Guardian Phone No. <span class="pen-chk" data-chk="juv"></span> Juvenile</span><input type="text" class="pen-inp" data-field="guard_tel"></div>
+                    <div class="tr-center">Commercial<br><span class="pen-chk" data-chk="com_y"></span>Y <span class="pen-chk" data-chk="com_n"></span>N</div>
+                    <div class="tr-center">Insurance<br><span class="pen-chk" data-chk="ins_y"></span>Y <span class="pen-chk" data-chk="ins_n"></span>N</div>
+                </div>
+                <div class="tr-row tr-cols-phys tr-thick-b">
+                    <div class="f-stack"><span>Race / Ethnicity</span><input type="text" class="pen-inp" data-field="race"></div>
+                    <div class="f-stack"><span>Sex</span><input type="text" class="pen-inp" data-field="sex"></div>
+                    <div class="f-stack"><span>Hair</span><input type="text" class="pen-inp" data-field="hair"></div>
+                    <div class="f-stack"><span>Eyes</span><input type="text" class="pen-inp" data-field="eyes"></div>
+                    <div class="f-stack"><span>Height</span><input type="text" class="pen-inp" data-field="hgt"></div>
+                    <div class="f-stack"><span>Weight</span><input type="text" class="pen-inp" data-field="wgt"></div>
+                </div>
+
+                <div class="tr-row tr-cols-veh">
+                    <div class="f-stack">
+                        <div class="tr-veh-span"><span>Vehicle License/VIN</span><span>State</span><span>Reg <em>(mm/yy)</em></span></div>
+                        <input type="text" class="pen-inp" data-field="vin_reg">
+                    </div>
+                    <div class="f-stack"><span>Year of Veh.</span><input type="text" class="pen-inp" data-field="veh_yr"></div>
+                    <div class="f-stack"><span>Make</span><input type="text" class="pen-inp" data-field="veh_mk"></div>
+                </div>
+                <div class="tr-row tr-cols-veh">
+                    <div class="f-stack">
+                        <span>Registered Owner/Lessee <span class="tr-tiny"><span class="pen-chk" data-chk="own_same"></span> Same as driver <span class="pen-chk" data-chk="own_resp"></span> Owner's responsibility (VC, § 40001)</span></span>
+                        <input type="text" class="pen-inp" data-field="owner_name">
+                    </div>
+                    <div class="f-stack"><span>Model</span><input type="text" class="pen-inp" data-field="veh_mdl"></div>
+                    <div class="f-stack"><span>Body Style</span><input type="text" class="pen-inp" data-field="veh_body"></div>
+                </div>
+                <div class="tr-row tr-cols-addr">
+                    <div class="f-stack"><span>Address <em>(no., street, city, state, zip)</em> &nbsp;<span class="pen-chk" data-chk="addr_same"></span> Same as driver</span><input type="text" class="pen-inp" data-field="owner_addr"></div>
+                    <div class="f-stack"><span>Color</span><input type="text" class="pen-inp" data-field="veh_clr"></div>
+                </div>
+                <div class="tr-row tr-cols-stop tr-thick-b">
+                    <div class="f-stack"><span>Reason for Stop</span><input type="text" class="pen-inp" data-field="stop_rsn"></div>
+                    <div class="f-stack"><span>Area of Occurrence</span><input type="text" class="pen-inp" data-field="stop_area"></div>
+                </div>
+
+                <!-- CITATION DETAILS -->
+                <div class="tr-cit-sec tr-thick-b">
+                    <div class="tr-cit-top">
+                        <div>
+                            <div class="tr-b">CITATION DETAILS</div>
+                            <div class="tr-cit-sub"><span>Correctable<br><em>(Fix-It)</em></span><span>Code/Section</span><span>Description</span></div>
+                        </div>
+                        <div class="tr-mi-note"><em>M = Misdemeanor<br>I = Infraction (circle)</em></div>
+                    </div>
+                    <div class="tr-vline">
+                        <span><span class="pen-chk" data-chk="fix1_y"></span>Y <span class="pen-chk" data-chk="fix1_n"></span>N</span>
+                        <input type="text" class="pen-inp tr-uline-inp" data-field="cit_line_1">
+                        <span><span class="pen-circ" data-circ="mi1_m">M</span> <span class="pen-circ" data-circ="mi1_i">I</span></span>
+                    </div>
+                    <div class="tr-vline">
+                        <span><span class="pen-chk" data-chk="fix2_y"></span>Y <span class="pen-chk" data-chk="fix2_n"></span>N</span>
+                        <input type="text" class="pen-inp tr-uline-inp" data-field="cit_line_2">
+                        <span><span class="pen-circ" data-circ="mi2_m">M</span> <span class="pen-circ" data-circ="mi2_i">I</span></span>
+                    </div>
+                    <div class="tr-vline">
+                        <span><span class="pen-chk" data-chk="fix3_y"></span>Y <span class="pen-chk" data-chk="fix3_n"></span>N</span>
+                        <input type="text" class="pen-inp tr-uline-inp" data-field="cit_line_3">
+                        <span><span class="pen-circ" data-circ="mi3_m">M</span> <span class="pen-circ" data-circ="mi3_i">I</span></span>
+                    </div>
+                    <div class="tr-vline">
+                        <span><span class="pen-chk" data-chk="fix4_y"></span>Y <span class="pen-chk" data-chk="fix4_n"></span>N</span>
+                        <input type="text" class="pen-inp tr-uline-inp" data-field="cit_line_4">
+                        <span><span class="pen-circ" data-circ="mi4_m">M</span> <span class="pen-circ" data-circ="mi4_i">I</span></span>
+                    </div>
+                </div>
+
+                <!-- 车速与违章地点 -->
+                <div class="tr-speed-wrap">
+                    <div class="tr-speed-l">
+                        <div class="tr-row tr-cols-spd">
+                            <div class="f-stack"><span>Approx. Speed</span><input type="text" class="pen-inp" data-field="spd_apx"></div>
+                            <div class="f-stack"><span>PF/Max Speed</span><input type="text" class="pen-inp" data-field="spd_max"></div>
+                            <div class="f-stack"><span>Veh. Limit</span><input type="text" class="pen-inp" data-field="spd_lim"></div>
+                            <div class="f-stack"><span>Safe Speed</span><input type="text" class="pen-inp" data-field="spd_saf"></div>
+                            <div class="f-stack"><span>Radar/Lidar</span><input type="text" class="pen-inp" data-field="spd_rad"></div>
+                        </div>
+                        <div class="tr-row tr-no-b">
+                            <div class="f-stack"><span>Location of Violation</span><input type="text" class="pen-inp" data-field="vio_loc"></div>
+                        </div>
+                    </div>
+                    <div class="tr-speed-r">
+                        <div><span class="pen-chk" data-chk="cv_15210"></span> <strong>Commercial Veh.</strong><br>VC, § 15210(b)</div>
+                        <div class="tr-haz"><span class="pen-chk" data-chk="hz_353"></span> <strong>Hazardous Mat.</strong><br>VC, § 353</div>
+                    </div>
+                </div>
+
+                <div class="tr-row tr-cols-city tr-thick-b">
+                    <div class="f-stack">
+                        <span><strong>City of Los Angeles</strong> &nbsp;Unless indicated here:</span>
+                        <input type="text" class="pen-inp" data-field="alt_city">
+                    </div>
+                    <div class="tr-case-box f-stack"><span><strong>Case No.</strong></span><input type="text" class="pen-inp" data-field="case_no"></div>
+                </div>
+
+                <div class="tr-row">
+                    <div class="f-stack" style="width:100%">
+                        <div class="tr-flex-between">
+                            <span>Comments <em>(weather, road, traffic conditions, Watson advisement reason)</em></span>
+                            <span class="tr-tiny"><span class="pen-chk" data-chk="watson"></span> Watson advisement given</span>
+                        </div>
+                        <input type="text" class="pen-inp" data-field="comments">
+                    </div>
+                </div>
+
+                <div class="tr-decl">
+                    <div><span class="pen-chk" data-chk="vc_40600"></span> Violations not committed in my presence, declared on information and belief (VC, § 40600)</div>
+                    <div class="tr-b">I declare under penalty of perjury under the laws of the State of CA that the foregoing is true and correct.</div>
+                    <div class="tr-off-line">
+                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="decl_dt1" placeholder="  /  /  "><span>DECL. DATE</span></span>
+                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_name1"><span>ARRESTING OR CITING OFFICER</span></span>
+                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_ser1"><span>SERIAL NO.</span></span>
+                    </div>
+                    <div class="tr-off-line">
+                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="decl_dt2" placeholder="  /  /  "><span>DECL. DATE</span></span>
+                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_name2"><span>ARRESTING OFFICER, <em>(if different from above)</em></span></span>
+                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_ser2"><span>SERIAL NO.</span></span>
+                    </div>
+                </div>
+
+                <!-- 红框当事人签名承诺区 -->
+                <div class="tr-red-box">
+                    <div class="tr-b">I promise to act by the date at the top of this citation. Signing DOES NOT admit guilt.</div>
+                    <div class="tr-contact-row">
+                        <span class="off-f"><input type="text" class="pen-inp" data-field="cell_no"><span><em>CELLPHONE - OPTIONAL (may be used for reminders)</em></span></span>
+                        <span class="off-f"><input type="text" class="pen-inp" data-field="email_addr"><span><em>EMAIL - OPTIONAL (may be used for reminders)</em></span></span>
+                    </div>
+                    <div class="tr-sig-row">
+                        <span class="tr-x">X</span>
+                        <span class="tr-sig-wrap">
+                            <input type="text" class="pen-inp inp-sig" data-field="signature">
+                            <span class="tr-sig-cap">SIGNATURE</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tr-footer">
+                <div class="tr-foot-l">
+                    <div class="tr-copy-tag"><strong class="js-copy-name">COURT COPY</strong> | <strong>FORM INFO</strong></div>
+                    <div>Continuation form <span class="pen-chk" data-chk="cont_form"></span></div>
+                    <div class="tr-legal">
+                        Form Adopted for Mandatory Use<br>
+                        Judicial Council of California<br>
+                        TR-130, Traffic/Nontraffic Notice to Appear<br>
+                        [Rev. Jan. 1, 2024]
+                    </div>
+                    <div class="tr-see-rev">SEE REVERSE</div>
+                </div>
+
+                <div class="tr-foot-c">
+                    <div class="tr-barcode" aria-hidden="true"></div>
+                    <div class="tr-ocr js-barcode-no">*J035941*</div>
+                </div>
+
+                <div class="tr-foot-r">
+                    Vehicle Code, §§40500(b), 40513(b),<br>40522, 40600; Pen. Code, §853.9
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- =====================================================================
+         反面模板 2：白色联反面 (白色反面.png —— 空白背页可随手写备注 + 右下竖排 RIGHT or LEFT THUMB PRINT 框)
+         ===================================================================== -->
+    <template id="tpl-white-back">
+        <div class="white-back-page">
+            <textarea class="pen-area white-free-notes" data-field="wb_notes" placeholder=""></textarea>
+            <div class="wb-thumb-zone">
+                <div class="wb-thumb-labels">
+                    <span>(Circle one)</span>
+                    <span><span class="pen-circ" data-circ="wb_right">RIGHT</span> or <span class="pen-circ" data-circ="wb_left">LEFT</span></span>
+                    <span>THUMB PRINT</span>
+                </div>
+                <div class="wb-thumb-box">
+                    <textarea class="pen-area wb-thumb-inp" data-field="wb_thumb"></textarea>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- =====================================================================
+         反面模板 3：黄色联反面 (黄色反面.png —— WHAT YOU NEED TO DO + 可手写更正证明表)
+         ===================================================================== -->
+    <template id="tpl-cream-back">
+        <div class="yellow-back-page">
+            <div class="yb-hdr">WHAT YOU NEED TO DO</div>
+            <div class="yb-steps">
+                <div><em>Step</em> <span class="yb-step-num">1</span> Which box is checked on the front of the citation: <span class="pen-circ" data-circ="yb_ap">APPEAR IN COURT</span> <em>or</em> <span class="pen-circ" data-circ="yb_rs">RESPOND TO CITATION</span>?</div>
+                <div><em>Step</em> <span class="yb-step-num">2</span> Follow instructions based on the box checked on the front.</div>
+            </div>
+
+            <div class="yb-card">
+                <div class="yb-card-bar"><em>If</em> <strong>APPEAR IN COURT</strong> <em>is checked on the front</em></div>
+                <div class="yb-card-body">
+                    <p>▶ <strong>Your next step:</strong> Go to court on the date, time and location on the front. Appearing in court is your <strong>only option.</strong> You can plead guilty or not guilty. <em>IMPORTANT: Missing court may result in a warrant for your arrest. Don't let that happen—go to court! The judge will explain next steps.</em></p>
+                    <p>→ <em><strong>Helpful Tip:</strong></em> Put the court date in your calendar, set a reminder, start planning now.</p>
+                    <p>→ <strong>Juveniles:</strong> If you were under 18 years old at the time of the violation, you must bring a parent or guardian with you to court.</p>
+                </div>
+            </div>
+
+            <div class="yb-card">
+                <div class="yb-card-bar"><em>If</em> <strong>RESPOND TO CITATION</strong> <em>is checked on the front</em></div>
+                <div class="yb-card-body">
+                    <p class="yb-subnote"><em>Citations can take up to 14 days to show up in the court system.<br>Keep checking to find your citation, and then complete Option A, B, C, or D by the date listed on front</em></p>
+                    <p>▶ <strong>Your next step:</strong> Choose an option below and respond by the date. <em>IMPORTANT: Not responding by the date on the front can result in a “failure to appear” charge, a guilty finding, an additional fee of up to $100, and a hold on your car registration (owner's responsibility).</em> <strong><em>Choose one of the options below to avoid these penalties:</em></strong></p>
+                    <div class="yb-opt">– <strong>Option A: <em>Pay or Ask for a Reduction (Guilty Finding)</em></strong>
+                        <div class="yb-sub">– Pay (online, call, in person). If you cannot pay in full now, contact the court (see front for contact information) to request a payment plan or extension.<br>– Ask for a reduction at MYCITATIONS.COURTS.CA.GOV (takes about 10 minutes).</div>
+                        <div><strong><em>Note: This option may add points to your driving record and affect insurance.</em></strong></div>
+                    </div>
+                    <div class="yb-opt">– <strong>Option B: <em>Request Traffic School</em></strong> To avoid points on your driving record, you can request traffic school. You pay the citation plus an additional traffic school fee and complete traffic school. Contact the court to see if you are eligible.</div>
+                    <div class="yb-opt">– <strong>Option C: <em>Dispute the Citation (Plead Not Guilty)</em></strong> You can dispute the citation <strong>in person</strong> by requesting a court date for a trial (no cost) or <strong>by mail</strong> (“trial by written declaration”), which requires you to pay the fine up front (amount returned if citation is dismissed). Contact court for more details (court info on front of citation).</div>
+                    <div class="yb-opt">– <strong>Option D: <em>Correctable (“Fix-It”)</em></strong> If “Correctable” is checked on the front, first show an officer, authorized inspection agency, or DMV (license and registration issues only) that you fixed the issue, and they will sign the citation (below). Then, you must show the court that you fixed the issue to have the violation dismissed. You must also pay a transaction fee. For insurance issues, you must show the court you had insurance when you got the ticket and pay a transaction fee.</div>
+                </div>
+            </div>
+
+            <!-- CERTIFICATE OF CORRECTION（每个单元格均可直接手写填写） -->
+            <div class="yb-cert">
+                <div class="yb-cert-bar">CERTIFICATE OF CORRECTION (MUST BE RETURNED TO COURT)</div>
+                <div class="yb-cert-hdr">
+                    <span>Section(s)<br>Violated</span>
+                    <span>Signature of Person<br>Certifying Correction</span>
+                    <span>Serial No.</span>
+                    <span>Agency</span>
+                    <span>Date</span>
+                </div>
+                <div class="yb-cert-row">
+                    <input type="text" class="pen-inp" data-field="yc_sec1">
+                    <input type="text" class="pen-inp" data-field="yc_sig1">
+                    <input type="text" class="pen-inp" data-field="yc_ser1">
+                    <input type="text" class="pen-inp" data-field="yc_ag1">
+                    <input type="text" class="pen-inp" data-field="yc_dt1">
+                </div>
+                <div class="yb-cert-row">
+                    <input type="text" class="pen-inp" data-field="yc_sec2">
+                    <input type="text" class="pen-inp" data-field="yc_sig2">
+                    <input type="text" class="pen-inp" data-field="yc_ser2">
+                    <input type="text" class="pen-inp" data-field="yc_ag2">
+                    <input type="text" class="pen-inp" data-field="yc_dt2">
+                </div>
+            </div>
+
+            <div class="yb-more-hdr">MORE INFORMATION</div>
+            <div class="yb-more-cols">
+                <div>
+                    <strong>For translations and general information</strong> about the process, visit <u>https://www.courts.ca.gov/forms.htm</u>
+                    <div class="yb-rev">[Rev. Jan. 1, 2024]</div>
+                </div>
+                <div>
+                    <strong>To contact the court, see front of citation for court's website and phone number.</strong> The court will send notice explaining next steps.
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- =====================================================================
+         反面模板 4：粉色联反面 (粉色反面.png —— 警员现场观察圈选与 10 行手写笔录线)
+         ===================================================================== -->
+    <template id="tpl-pink-back">
+        <div class="pink-back-page">
+            <!-- 顶部 4 列天气/路况/光线手写圈选矩阵 -->
+            <div class="pb-matrix">
+                <div><span class="pen-circ" data-circ="pb_light">LIGHT</span></div>
+                <div><span class="pen-circ" data-circ="pb_clear">CLEAR</span></div>
+                <div><span class="pen-circ" data-circ="pb_day">DAYLIGHT</span></div>
+                <div><span class="pen-circ" data-circ="pb_wet">WET</span></div>
+
+                <div><span class="pen-circ" data-circ="pb_mod">MODERATE</span></div>
+                <div><span class="pen-circ" data-circ="pb_cloudy">CLOUDY</span></div>
+                <div><span class="pen-circ" data-circ="pb_dusk">DUSK-DAWN</span></div>
+                <div><span class="pen-circ" data-circ="pb_dry">DRY</span></div>
+
+                <div><span class="pen-circ" data-circ="pb_heavy">HEAVY</span></div>
+                <div><span class="pen-circ" data-circ="pb_rain">RAIN</span></div>
+                <div><span class="pen-circ" data-circ="pb_dark_st">DARK – ST. LIGHTS</span></div>
+                <div></div>
+
+                <div></div>
+                <div><span class="pen-circ" data-circ="pb_fog">FOG</span></div>
+                <div><span class="pen-circ" data-circ="pb_dark_no">DARK – NO LIGHTS</span></div>
+                <div></div>
+            </div>
+
+            <!-- 现场执法圈选与手写填空行 -->
+            <div class="pb-line">
+                <span>POLICE VEH – <span class="pen-circ" data-circ="pv_pkd">PKD</span> – <span class="pen-circ" data-circ="pv_rol">ROLLING</span> – <span class="pen-circ" data-circ="pv_stp">STOPPED ON</span></span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_pveh_on">
+            </div>
+
+            <div class="pb-line">
+                <span>DIR – <span class="pen-circ" data-circ="pd_n">N</span> <span class="pen-circ" data-circ="pd_e">E</span> <span class="pen-circ" data-circ="pd_s">S</span> <span class="pen-circ" data-circ="pd_w">W</span> – LANE <span class="pen-circ" data-circ="pl_1">1</span> <span class="pen-circ" data-circ="pl_2">2</span> <span class="pen-circ" data-circ="pl_3">3</span> <span class="pen-circ" data-circ="pl_4">4</span> <span class="pen-circ" data-circ="pl_5">5</span> &nbsp;OTHER</span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_pdir_oth">
+            </div>
+
+            <div class="pb-line pb-spread">
+                <span>ISSUING OFCR:</span>
+                <span class="pen-circ" data-circ="io_drv">DRIVER</span>
+                <span class="pen-circ" data-circ="io_pas">PASSENGER</span>
+                <span class="pen-circ" data-circ="io_lcar">“L” CAR</span>
+            </div>
+
+            <div class="pb-line pb-spread">
+                <span>STOPPED BY:</span>
+                <span class="pen-circ" data-circ="sb_red">RED LIGHT</span>
+                <span class="pen-circ" data-circ="sb_sir">SIREN</span>
+                <span class="pen-circ" data-circ="sb_hrn">HORN</span>
+                <span class="pen-circ" data-circ="sb_hnd">HAND</span>
+            </div>
+
+            <div class="pb-line">
+                <span>DEF – VEH: <span class="pen-circ" data-circ="dv_pkd">PKD</span> - <span class="pen-circ" data-circ="dv_rol">ROLLING</span> - <span class="pen-circ" data-circ="dv_stp">STOPPED ON</span></span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_dveh_on">
+            </div>
+
+            <div class="pb-line">
+                <span>DIR – <span class="pen-circ" data-circ="dd_n">N</span> <span class="pen-circ" data-circ="dd_e">E</span> <span class="pen-circ" data-circ="dd_s">S</span> <span class="pen-circ" data-circ="dd_w">W</span> – LANE <span class="pen-circ" data-circ="dl_1">1</span> <span class="pen-circ" data-circ="dl_2">2</span> <span class="pen-circ" data-circ="dl_3">3</span> <span class="pen-circ" data-circ="dl_4">4</span> <span class="pen-circ" data-circ="dl_5">5</span> OTHER</span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_ddir_oth">
+            </div>
+
+            <div class="pb-line">
+                <span>STOPPED AT</span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_stopped_at">
+            </div>
+
+            <div class="pb-line pb-gap">
+                <span>DRIVER -</span>
+                <span class="pen-circ" data-circ="dr_out">OUT OF CAR</span>
+                <span class="pen-circ" data-circ="dr_in">IN CAR</span>
+            </div>
+
+            <div class="pb-line">
+                <span>CARS &nbsp;&nbsp;<span class="pen-circ" data-circ="cr_pas">PASSED</span> &nbsp;&nbsp;<span class="pen-circ" data-circ="cr_rt">PASSING ON RT.</span></span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_cars">
+            </div>
+
+            <div class="pb-line">
+                <span>DISTANCE OBSERVED</span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_dist_obs">
+            </div>
+
+            <div class="pb-line">
+                <span>DISTANCE POLICE VEH BEHIND</span>
+                <input type="text" class="pen-inp pb-line-inp" data-field="pb_dist_beh">
+            </div>
+
+            <div class="pb-line pb-spread">
+                <span class="pen-circ" data-circ="rm_clo">UNUSUAL CLOTHING,</span>
+                <span class="pen-circ" data-circ="rm_ped">PED. TRAFFIC,</span>
+                <span class="pen-circ" data-circ="rm_act">ACTIONS,</span>
+                <span class="pen-circ" data-circ="rm_rem">REMARKS</span>
+            </div>
+
+            <!-- 底部 10 条横线自由圆珠笔手写笔录区 -->
+            <div class="pb-ruled-notes">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n1">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n2">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n3">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n4">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n5">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n6">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n7">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n8">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n9">
+                <input type="text" class="pen-inp pb-note-row" data-field="pb_n10">
+            </div>
+        </div>
+    </template>
+</body>
+
+</html>
