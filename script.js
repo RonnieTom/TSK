@@ -6,6 +6,7 @@
  * 2. 真实打孔虚线撕纸与订书钉残留纸根：沿 y=84px 虚线撕下后，订书钉处会保留对应纸色的分层微孔虚线残留纸根；撕下的独立纸张顶部呈平直打孔虚线边缘（非锯齿三角）
  * 3. 正反双面透明底 PNG 导出：并排导出正反双面 PNG 时不填充任何底色，仅保留左右两张纸面，其余间隙与打孔豁口均为 100% 透明通道
  * 4. 高帧率零卡顿：纯 <span> 静态条带与残影预编译、O(1) 稀疏字段直写、共享 ObjectURL 纹理与全程纯 GPU transform 缩放
+ * 5. 同序列碳纸同步：白 / 黄 / 粉三联正面书写、勾选、画圈实时互通（复写）；各页背面完全独立、不同步
  */
 
 const PAD_WIDTH = 1080;
@@ -583,6 +584,81 @@ function getOrCreatePageState(pageIndex) {
     return st;
 }
 
+/** 同一序列号的白 / 黄 / 粉三联页索引（封面单独成组） */
+function getSerialSiblingIndices(pageIndex) {
+    if (pageIndex <= 0) return [pageIndex];
+    const setIdx = Math.floor((pageIndex - 1) / 3);
+    const base = setIdx * 3 + 1;
+    return [base, base + 1, base + 2];
+}
+
+/** 仅罚单正面（TR-130）参与碳纸同步；封面与各页背面不同步 */
+function isCitationFrontControl(el) {
+    return Boolean(el && el.closest && el.closest(".tr130"));
+}
+
+function bumpSerialMeshDirty(siblings) {
+    for (const anim of activeFlips) {
+        if (!anim.mesh || !siblings.includes(anim.pageIndex)) continue;
+        anim.mesh.hydratedSeq = -1;
+        syncMeshHandwritingFast(anim.mesh, anim.pageIndex);
+    }
+}
+
+function patchSerialFrontFieldViews(sourceEl, siblings, field, value, ink) {
+    for (const idx of siblings) {
+        for (const ghostBox of getRelevantGhostContainers(idx)) {
+            patchGhostContainerField(ghostBox, field, value, ink);
+        }
+    }
+
+    const liveNodes = document.querySelectorAll(`[data-field="${field}"]`);
+    for (const el of liveNodes) {
+        if (el === sourceEl) continue;
+        const idx = Number(el.dataset.pageIndex);
+        if (!siblings.includes(idx)) continue;
+        if (el.matches("input, textarea")) {
+            if (el.value !== value) el.value = value;
+        } else if (el.textContent !== value) {
+            el.textContent = value;
+        }
+        if (ink) {
+            el.style.setProperty("--item-ink", ink);
+            el.dataset.inkColor = ink;
+        } else {
+            el.style.removeProperty("--item-ink");
+            delete el.dataset.inkColor;
+        }
+    }
+
+    bumpSerialMeshDirty(siblings);
+}
+
+function patchSerialFrontToggleViews(sourceEl, siblings, attrName, key, className, isOn, ink) {
+    for (const idx of siblings) {
+        for (const ghostBox of getRelevantGhostContainers(idx)) {
+            patchGhostContainerToggle(ghostBox, attrName, key, className, isOn, ink);
+        }
+    }
+
+    const liveNodes = document.querySelectorAll(`[data-${attrName}="${key}"]`);
+    for (const el of liveNodes) {
+        if (el === sourceEl) continue;
+        const idx = Number(el.dataset.pageIndex);
+        if (!siblings.includes(idx)) continue;
+        el.classList.toggle(className, isOn);
+        if (isOn && ink) {
+            el.style.setProperty("--item-ink", ink);
+            el.dataset.inkColor = ink;
+        } else {
+            el.style.removeProperty("--item-ink");
+            delete el.dataset.inkColor;
+        }
+    }
+
+    bumpSerialMeshDirty(siblings);
+}
+
 function getPageConfig(index) {
     const t = UI_STRINGS[currentLang];
     if (index <= 0) {
@@ -909,18 +985,29 @@ document.addEventListener("input", (e) => {
     const field = target.dataset.field;
     if (Number.isNaN(pageIdx) || !field) return;
 
-    const st = getOrCreatePageState(pageIdx);
-    if (!st.fieldInks[field] || st.fields[field] === "" || target.value.length <= 1) {
-        st.fieldInks[field] = currentPenColor;
-        target.style.setProperty("--item-ink", currentPenColor);
-        target.dataset.inkColor = currentPenColor;
-    }
-    st.fields[field] = target.value;
-    st.dirtySeq += 1;
+    const syncFront = isCitationFrontControl(target);
+    const targets = syncFront ? getSerialSiblingIndices(pageIdx) : [pageIdx];
 
-    const ink = st.fieldInks[field];
-    for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
-        patchGhostContainerField(ghostBox, field, target.value, ink);
+    let ink = "";
+    for (const idx of targets) {
+        const st = getOrCreatePageState(idx);
+        if (!st.fieldInks[field] || st.fields[field] === "" || target.value.length <= 1) {
+            st.fieldInks[field] = currentPenColor;
+        }
+        st.fields[field] = target.value;
+        st.dirtySeq += 1;
+        ink = st.fieldInks[field];
+    }
+
+    target.style.setProperty("--item-ink", ink || currentPenColor);
+    if (ink || currentPenColor) target.dataset.inkColor = ink || currentPenColor;
+
+    if (syncFront) {
+        patchSerialFrontFieldViews(target, targets, field, target.value, ink);
+    } else {
+        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+            patchGhostContainerField(ghostBox, field, target.value, ink);
+        }
     }
 
     const nextField = target.dataset.nextField;
@@ -943,27 +1030,42 @@ document.addEventListener("click", (e) => {
         e.stopPropagation();
         const pageIdx = Number(chk.dataset.pageIndex);
         const key = chk.dataset.chk;
-        const st = getOrCreatePageState(pageIdx);
+        const syncFront = isCitationFrontControl(chk);
+        const targets = syncFront ? getSerialSiblingIndices(pageIdx) : [pageIdx];
+        const primary = getOrCreatePageState(pageIdx);
         let isOn = false;
         let ink = "";
-        if (st.checks.has(key)) {
-            st.checks.delete(key);
-            delete st.checkInks[key];
+
+        if (primary.checks.has(key)) {
+            for (const idx of targets) {
+                const st = getOrCreatePageState(idx);
+                st.checks.delete(key);
+                delete st.checkInks[key];
+                st.dirtySeq += 1;
+            }
             chk.classList.remove("is-checked");
             chk.style.removeProperty("--item-ink");
             delete chk.dataset.inkColor;
         } else {
             isOn = true;
             ink = currentPenColor;
-            st.checks.add(key);
-            st.checkInks[key] = ink;
+            for (const idx of targets) {
+                const st = getOrCreatePageState(idx);
+                st.checks.add(key);
+                st.checkInks[key] = ink;
+                st.dirtySeq += 1;
+            }
             chk.style.setProperty("--item-ink", ink);
             chk.dataset.inkColor = ink;
             chk.classList.add("is-checked");
         }
-        st.dirtySeq += 1;
-        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
-            patchGhostContainerToggle(ghostBox, "chk", key, "is-checked", isOn, ink);
+
+        if (syncFront) {
+            patchSerialFrontToggleViews(chk, targets, "chk", key, "is-checked", isOn, ink);
+        } else {
+            for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+                patchGhostContainerToggle(ghostBox, "chk", key, "is-checked", isOn, ink);
+            }
         }
         return;
     }
@@ -973,27 +1075,42 @@ document.addEventListener("click", (e) => {
         e.stopPropagation();
         const pageIdx = Number(circ.dataset.pageIndex);
         const key = circ.dataset.circ;
-        const st = getOrCreatePageState(pageIdx);
+        const syncFront = isCitationFrontControl(circ);
+        const targets = syncFront ? getSerialSiblingIndices(pageIdx) : [pageIdx];
+        const primary = getOrCreatePageState(pageIdx);
         let isOn = false;
         let ink = "";
-        if (st.circles.has(key)) {
-            st.circles.delete(key);
-            delete st.circleInks[key];
+
+        if (primary.circles.has(key)) {
+            for (const idx of targets) {
+                const st = getOrCreatePageState(idx);
+                st.circles.delete(key);
+                delete st.circleInks[key];
+                st.dirtySeq += 1;
+            }
             circ.classList.remove("is-circled");
             circ.style.removeProperty("--item-ink");
             delete circ.dataset.inkColor;
         } else {
             isOn = true;
             ink = currentPenColor;
-            st.circles.add(key);
-            st.circleInks[key] = ink;
+            for (const idx of targets) {
+                const st = getOrCreatePageState(idx);
+                st.circles.add(key);
+                st.circleInks[key] = ink;
+                st.dirtySeq += 1;
+            }
             circ.style.setProperty("--item-ink", ink);
             circ.dataset.inkColor = ink;
             circ.classList.add("is-circled");
         }
-        st.dirtySeq += 1;
-        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
-            patchGhostContainerToggle(ghostBox, "circ", key, "is-circled", isOn, ink);
+
+        if (syncFront) {
+            patchSerialFrontToggleViews(circ, targets, "circ", key, "is-circled", isOn, ink);
+        } else {
+            for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+                patchGhostContainerToggle(ghostBox, "circ", key, "is-circled", isOn, ink);
+            }
         }
     }
 });
