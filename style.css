@@ -19,6 +19,7 @@
 
     /* 兼容英文/数字/符号与中文的圆珠笔手写字体栈 */
     --pen-font: "Kalam", "Long Cang", "Segoe Print", "Bradley Hand", "KaiTi", "STKaiti", cursive;
+    --sig-font: "Homemade Apple", "Liu Jian Mao Cao", "Segoe Script", "KaiTi", cursive;
     --pen-blue: #193b8a;
     --pen-black: #1e2022;
     --pen-ink: var(--pen-blue);
@@ -30,6 +31,7 @@
 
     --paper-grain-url: none;
     --cover-grain-url: none;
+    --board-grain-url: none;
     --reverse-print-url: none;
 
     --pad-desk-shadow:
@@ -202,9 +204,29 @@ body {
     position: absolute;
     inset: 0;
     border-radius: 3px;
-    background-color: #eedbe5;
-    transform: translate3d(0, 0, -35px);
-    box-shadow: var(--pad-desk-shadow);
+    background-color: #b07d45;
+    background-image:
+        linear-gradient(180deg, rgba(255, 236, 205, 0.16) 0%, transparent 12%, transparent 88%, rgba(62, 36, 14, 0.16) 100%),
+        var(--board-grain-url);
+    background-size: auto, 256px 256px;
+    transform: translate3d(0, 0, -36px);
+    box-shadow:
+        inset 0 0 0 1px rgba(78, 46, 16, 0.28),
+        inset 0 1px 0 rgba(255, 228, 186, 0.28),
+        0 1px 0 rgba(62, 36, 12, 0.45),
+        var(--pad-desk-shadow);
+}
+
+/* 翻到最底时，前面已经没有纸，底板贴到纸面那一层，不再露出白黄粉纸叠边 */
+.ticket-pad.is-on-board .pad-bottom-sheet {
+    transform: translate3d(0, 0, 3px);
+}
+
+.ticket-pad.is-on-board .paper-stack-top,
+.ticket-pad.is-on-board .paper-stack-bottom,
+.ticket-pad.is-on-board .paper-stack-left,
+.ticket-pad.is-on-board .paper-stack-right {
+    visibility: hidden;
 }
 
 /* 13 段顶卷已消耗 72 + 13*50 = 722px 纸长，剩余 2124 - 722 + 2 = 1404px */
@@ -329,7 +351,7 @@ body {
 }
 
 /* ==========================================================================
-   正面平铺底页与「往左下斜撕（绝不经过上方顶卷）」防穿模撕纸动画
+   正面平铺底页与「沿 y=84px 打孔虚线撕离」纸身飞片动画
    ========================================================================== */
 .base-sheet {
     position: absolute;
@@ -337,8 +359,7 @@ body {
     border-radius: 3px;
     background-color: var(--sheet-color, #ceddc2);
     transform: translate3d(0, 0, 3px);
-    /* 沿 y=84px 顶部虚线孔左端为支点顺时针往左下斜撕脱离，留出上方残留纸根且不触碰顶卷 */
-    transform-origin: 0% 84px;
+    transform-origin: 50% 50%;
     cursor: grab;
     overflow: hidden;
     box-shadow:
@@ -351,49 +372,113 @@ body {
     visibility: hidden;
 }
 
-.base-sheet.is-tear-returning,
+.base-sheet.is-board-open {
+    visibility: hidden;
+    pointer-events: none;
+}
+
 .book-back-sheet.is-tear-returning {
     transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.base-sheet.is-tearing-away {
+/* 撕纸进行中：底页已切到下一页，仅保留视觉上的「下一页已露出」 */
+.base-sheet.is-tear-underlay {
     pointer-events: none;
-    animation: sheetRipBottomLeft 0.46s cubic-bezier(0.32, 0.04, 0.25, 1) forwards;
-}
-
-@keyframes sheetRipBottomLeft {
-    0% {
-        opacity: 1;
-    }
-    68% {
-        opacity: 1;
-        transform: translate3d(-660px, 450px, 8px) rotateZ(14deg);
-    }
-    100% {
-        opacity: 0;
-        transform: translate3d(-1100px, 780px, 10px) rotateZ(20deg);
-    }
 }
 
 .tear-rip-indicator {
+    display: none;
+}
+
+/* 从打孔虚线处切开的纸身飞片：顶部对齐虚线，上方纸根留在订书钉上 */
+.tear-fly-sheet {
     position: absolute;
-    top: 83px;
+    top: 84px;
     left: 0;
-    height: 4px;
     width: 100%;
-    transform-origin: 100% 50%;
-    transform: scaleX(0);
-    will-change: transform;
-    background: repeating-linear-gradient(
-        90deg,
-        rgba(28, 22, 16, 0.56) 0px,
-        rgba(28, 22, 16, 0.56) 8px,
-        rgba(255, 255, 255, 0.72) 8px,
-        rgba(255, 255, 255, 0.72) 13px
-    );
-    box-shadow: 0 3px 7px rgba(0, 0, 0, 0.24);
+    height: calc(100% - 84px);
+    border-radius: 0 0 3px 3px;
+    background-color: var(--sheet-color, #ceddc2);
+    transform: translate3d(0, 0, 14px);
+    transform-origin: 0% 0%;
+    overflow: hidden;
     pointer-events: none;
-    z-index: 6;
+    z-index: 8;
+    will-change: transform, opacity;
+    box-shadow:
+        0 -1px 0 rgba(40, 34, 28, 0.18),
+        0 10px 28px rgba(20, 16, 12, 0.28),
+        0 2px 6px rgba(20, 16, 12, 0.16),
+        inset 0 0 8px rgba(48, 40, 28, 0.1);
+}
+
+.tear-fly-sheet.is-hidden {
+    display: none;
+}
+
+.tear-fly-sheet.is-tear-returning {
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+
+.tear-fly-sheet .torn-perf-top {
+    top: 0;
+    z-index: 7;
+}
+
+/* 飞片与保存界面同一裁法：只要虚线以下，版心上移贴齐撕口 */
+.tear-fly-content .perf-line,
+.tear-fly-sheet .perf-line {
+    display: none;
+}
+
+.tear-fly-sheet .sheet-content > .tr130,
+.tear-fly-sheet .sheet-content > .lapd-cover {
+    padding-top: 20px;
+    padding-bottom: 16px;
+}
+
+.tear-fly-sheet .sheet-content > .lapd-cover-back,
+.tear-fly-sheet .sheet-content > .yellow-back-page,
+.tear-fly-sheet .sheet-content > .pink-back-page {
+    padding-top: 32px;
+    padding-bottom: 24px;
+}
+
+.tear-fly-sheet .sheet-content > .white-back-page {
+    padding-top: 44px;
+    padding-bottom: 56px;
+}
+
+/* 撕开时底页自己的印刷虚线先藏起来，避免和飞片撕口并成双虚线 */
+.base-sheet.is-tear-underlay .perf-line {
+    visibility: hidden;
+}
+
+.tear-fly-coat {
+    z-index: 2;
+}
+
+.tear-fly-content {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    height: 100%;
+}
+
+.tear-fly-edge-shade {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 28px;
+    z-index: 5;
+    pointer-events: none;
+    background: linear-gradient(
+        180deg,
+        rgba(28, 22, 16, 0.22) 0%,
+        rgba(28, 22, 16, 0.08) 42%,
+        transparent 100%
+    );
 }
 
 /* 微透残影层（移除昂贵的整页 filter:blur 离屏高斯渲染面，采用零开销 contain:strict 低不透明度散射叠加） */
@@ -449,7 +534,8 @@ body {
 
 .base-sheet.is-cover,
 .book-back-sheet.is-cover,
-.detached-face.is-cover {
+.detached-face.is-cover,
+.tear-fly-sheet.is-cover {
     --active-grain: var(--cover-grain-url);
 }
 
@@ -623,10 +709,30 @@ body {
     text-align: center;
 }
 
-.inp-sig {
+.inp-sig,
+.pen-static-val.inp-sig {
+    font-family: var(--sig-font);
+    font-weight: 400;
+    letter-spacing: 0.6px;
+}
+
+.tr-sig-wrap .inp-sig,
+.tr-sig-wrap .pen-static-val.inp-sig {
     font-size: 40px;
-    height: 48px;
+    height: 54px;
     text-align: center;
+}
+
+.off-f .inp-sig,
+.off-f .pen-static-val.inp-sig {
+    font-size: 32px;
+    height: 36px;
+}
+
+.yb-cert-row .inp-sig,
+.yb-cert-row .pen-static-val.inp-sig {
+    font-family: var(--sig-font);
+    font-size: 36px;
 }
 
 /* 印刷小方框 + 支持蓝/黑任意笔色的手绘圆珠笔对勾 */
@@ -691,6 +797,33 @@ body {
     mask-repeat: no-repeat;
     mask-size: 100% 100%;
     animation: penStrokePop 0.15s ease-out;
+}
+
+/* 复写纸：从前面的页透下来的字，笔色还在，只稍微浅一点、边缘发虚 */
+.pen-inp.is-carbon-ink,
+.pen-area.is-carbon-ink,
+.pen-static-val.is-carbon-ink,
+.pen-static-area.is-carbon-ink {
+    filter: blur(0.28px);
+}
+
+.pen-chk.is-carbon-ink.is-checked::after,
+.pen-circ.is-carbon-ink.is-circled::after {
+    opacity: 0.9;
+    filter: blur(0.22px);
+}
+
+.pen-inp.is-carbon-deep,
+.pen-area.is-carbon-deep,
+.pen-static-val.is-carbon-deep,
+.pen-static-area.is-carbon-deep {
+    filter: blur(0.4px);
+}
+
+.pen-chk.is-carbon-deep.is-checked::after,
+.pen-circ.is-carbon-deep.is-circled::after {
+    opacity: 0.74;
+    filter: blur(0.32px);
 }
 
 @keyframes penStrokePop {
@@ -1707,12 +1840,7 @@ body {
 }
 
 .torn-stub-piece::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    border-bottom: 2px dashed rgba(38, 34, 28, 0.26);
+    content: none;
 }
 
 .staples-group {

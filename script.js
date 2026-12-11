@@ -6,7 +6,7 @@
  * 2. 真实打孔虚线撕纸与订书钉残留纸根：沿 y=84px 虚线撕下后，订书钉处会保留对应纸色的分层微孔虚线残留纸根；撕下的独立纸张顶部呈平直打孔虚线边缘（非锯齿三角）
  * 3. 正反双面透明底 PNG 导出：并排导出正反双面 PNG 时不填充任何底色，仅保留左右两张纸面，其余间隙与打孔豁口均为 100% 透明通道
  * 4. 高帧率零卡顿：纯 <span> 静态条带与残影预编译、O(1) 稀疏字段直写、共享 ObjectURL 纹理与全程纯 GPU transform 缩放
- * 5. 同序列碳纸同步：白 / 黄 / 粉三联正面书写、勾选、画圈实时互通（复写）；各页背面完全独立、不同步
+ * 5. 同序列复写纸：只从前面的页往后面透，每隔一张再淡一档。第一页写到第二页少一点色，第三页在第二页上再少一点；第二页写到第三页只少一档。第三页不向外透。背面不复写
  */
 
 const PAD_WIDTH = 1080;
@@ -39,6 +39,7 @@ const UI_STRINGS = {
         backSuffix: "\n(Back)",
         coverShort: "COVER",
         coverFull: "BOOK COVER",
+        backingShort: "BACKING\nBOARD",
         detachedTip: "Click to check, circle, or write · <strong>Right-click sheet</strong> to export transparent PNG or 2-page PDF"
     },
     zh: {
@@ -54,9 +55,14 @@ const UI_STRINGS = {
         backSuffix: "\n(背面)",
         coverShort: "封面",
         coverFull: "罚单本封面",
+        backingShort: "纸壳底板",
         detachedTip: "可直接点击勾选或书写 · <strong>右键点击纸面</strong>可保存为透明底 PNG 或双面 PDF"
     }
 };
+
+const BOOK_SHEET_COUNT = 19;
+const LAST_PAGE_INDEX = BOOK_SHEET_COUNT - 1;
+const CARDBOARD_COLOR = "#c4a06a";
 
 const COVER_PAGE = {
     key: "cover",
@@ -258,6 +264,97 @@ function createCheapPaperTexture({ isCover = false } = {}) {
     return canvas;
 }
 
+function createChipboardTexture() {
+    const size = GRAIN_TILE_SIZE;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return canvas;
+
+    const imgData = ctx.createImageData(size, size);
+    const data = imgData.data;
+    let seed = 90211;
+    const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+    };
+
+    const gridN = 10;
+    const pulp = new Float32Array(gridN * gridN);
+    for (let i = 0; i < pulp.length; i++) pulp[i] = rand() * 2 - 1;
+    const sample = (gx, gy) => {
+        const x0 = ((Math.floor(gx) % gridN) + gridN) % gridN;
+        const y0 = ((Math.floor(gy) % gridN) + gridN) % gridN;
+        const x1 = (x0 + 1) % gridN;
+        const y1 = (y0 + 1) % gridN;
+        const fx = gx - Math.floor(gx);
+        const fy = gy - Math.floor(gy);
+        const sx = fx * fx * (3 - 2 * fx);
+        const sy = fy * fy * (3 - 2 * fy);
+        const v00 = pulp[y0 * gridN + x0];
+        const v10 = pulp[y0 * gridN + x1];
+        const v01 = pulp[y1 * gridN + x0];
+        const v11 = pulp[y1 * gridN + x1];
+        return (v00 * (1 - sx) + v10 * sx) * (1 - sy) + (v01 * (1 - sx) + v11 * sx) * sy;
+    };
+
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const idx = (y * size + x) * 4;
+            const blotch =
+                sample((x / size) * gridN, (y / size) * gridN) * 0.7 +
+                sample((x / size) * gridN * 2.4 + 0.6, (y / size) * gridN * 2.4 + 1.4) * 0.3;
+            const tooth = (rand() - 0.5) * 0.55;
+            const press = Math.sin((y / size) * Math.PI * 38) * 0.08;
+            const v = blotch * 0.85 + tooth + press;
+            const r = 168 + v * 28;
+            const g = 118 + v * 24;
+            const b = 62 + v * 16;
+            data[idx] = Math.max(0, Math.min(255, r));
+            data[idx + 1] = Math.max(0, Math.min(255, g));
+            data[idx + 2] = Math.max(0, Math.min(255, b));
+            data[idx + 3] = 255;
+        }
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    for (let i = 0; i < 220; i++) {
+        const x = rand() * size;
+        const y = rand() * size;
+        const len = 8 + rand() * 22;
+        const angle = rand() * Math.PI * 2;
+        const curve = (rand() - 0.5) * 8;
+        const light = rand() > 0.58;
+        ctx.strokeStyle = light
+            ? `rgba(214, 176, 112, ${(0.12 + rand() * 0.16).toFixed(3)})`
+            : `rgba(92, 54, 22, ${(0.1 + rand() * 0.14).toFixed(3)})`;
+        ctx.lineWidth = 0.6 + rand() * 0.9;
+        const ex = x + Math.cos(angle) * len;
+        const ey = y + Math.sin(angle) * len;
+        const cx = (x + ex) * 0.5 - Math.sin(angle) * curve;
+        const cy = (y + ey) * 0.5 + Math.cos(angle) * curve;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(cx, cy, ex, ey);
+        ctx.stroke();
+    }
+
+    for (let i = 0; i < 90; i++) {
+        const sx = rand() * size;
+        const sy = rand() * size;
+        const r = 0.5 + rand() * 1.6;
+        ctx.fillStyle = rand() > 0.7
+            ? `rgba(236, 206, 150, ${(0.12 + rand() * 0.16).toFixed(3)})`
+            : `rgba(72, 40, 16, ${(0.1 + rand() * 0.18).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    return canvas;
+}
+
 function createRollBackPrintCanvas(lang = "en") {
     const w = 360;
     const h = 708;
@@ -371,7 +468,7 @@ function computeRollAngles(n, yieldAmt, out) {
     for (let k = 0; k < out.length; k++) {
         const s = STRIPS[k].offset - STAPLE_EXIT_Y + STRIPS[k].len * 0.5;
         if (s < s1) {
-            out[k] = startDeg + (175 - startDeg) * Math.pow(s / s1, 1.2);
+            out[k] = startDeg + (175 - startDeg) * Math.pow(s / s1, 1.05);
         } else if (s < s2) {
             out[k] = 175 + 22 * ((s - s1) / climbLen);
         } else if (s < s3) {
@@ -478,6 +575,8 @@ const nextPageBleed = document.getElementById("next_page_bleed");
 const nextPageGhostContent = document.getElementById("next_page_ghost_content");
 const ownBackGhostContent = document.getElementById("own_back_ghost_content");
 const tearRipIndicator = document.getElementById("tear_rip_indicator");
+const tearFlySheet = document.getElementById("tear_fly_sheet");
+const tearFlyContent = document.getElementById("tear_fly_content");
 const tornStubsStack = document.getElementById("torn_stubs_stack");
 
 const bookBackSheet = document.getElementById("book_back_sheet");
@@ -584,82 +683,120 @@ function getOrCreatePageState(pageIndex) {
     return st;
 }
 
-/** 同一序列号的白 / 黄 / 粉三联页索引（封面单独成组） */
-function getSerialSiblingIndices(pageIndex) {
-    if (pageIndex <= 0) return [pageIndex];
-    const setIdx = Math.floor((pageIndex - 1) / 3);
-    const base = setIdx * 3 + 1;
-    return [base, base + 1, base + 2];
-}
-
-/** 仅罚单正面（TR-130）参与碳纸同步；封面与各页背面不同步 */
+/** 仅罚单正面（TR-130）参与复写；封面与各页背面不复写 */
 function isCitationFrontControl(el) {
     return Boolean(el && el.closest && el.closest(".tr130"));
 }
 
-function bumpSerialMeshDirty(siblings) {
+/** 同一套里排在本页前面的页（复写来源）。第一页没有来源，第三页没有更后面的目标 */
+function getCarbonSourceIndices(pageIndex) {
+    if (pageIndex <= 0) return [];
+    const slot = (pageIndex - 1) % 3;
+    if (slot === 0) return [];
+    const base = pageIndex - slot;
+    const sources = [];
+    for (let s = 0; s < slot; s++) sources.push(base + s);
+    return sources;
+}
+
+function getCarbonTargetIndices(pageIndex) {
+    if (pageIndex <= 0) return [];
+    const slot = (pageIndex - 1) % 3;
+    if (slot >= 2) return [];
+    const base = pageIndex - slot;
+    const targets = [];
+    for (let s = slot + 1; s < 3; s++) targets.push(base + s);
+    return targets;
+}
+
+function carbonInk(hex, depth) {
+    const step = depth >= 2 ? 2 : 1;
+    const keep = step === 1 ? 0.9 : 0.66;
+    const alpha = step === 1 ? 0.92 : 0.74;
+    const clean = String(hex || "#193b8a").replace("#", "");
+    const num = parseInt(clean.slice(0, 6), 16);
+    if (Number.isNaN(num)) return `rgba(25, 59, 138, ${alpha})`;
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    const mix = (c) => Math.round(c * keep + 255 * (1 - keep));
+    return `rgba(${mix(r)}, ${mix(g)}, ${mix(b)}, ${alpha})`;
+}
+
+/** 本页自己的笔迹优先。复写深度 = 隔了几张纸：第二页是 1 档，从第一页透到第三页是 2 档 */
+function resolveFrontMark(pageIndex, kind, key) {
+    const own = pageStateStore.get(pageIndex);
+    const sources = getCarbonSourceIndices(pageIndex);
+
+    if (kind === "field") {
+        const ownVal = own && own.fields[key] ? own.fields[key] : "";
+        if (ownVal) return { on: true, value: ownVal, ink: own.fieldInks[key] || "", carbon: 0 };
+        for (let i = sources.length - 1; i >= 0; i--) {
+            const st = pageStateStore.get(sources[i]);
+            const val = st && st.fields[key] ? st.fields[key] : "";
+            if (val) return { on: true, value: val, ink: st.fieldInks[key] || "", carbon: sources.length - i };
+        }
+        return { on: false, value: "", ink: "", carbon: 0 };
+    }
+
+    const setName = kind === "check" ? "checks" : "circles";
+    const inkName = kind === "check" ? "checkInks" : "circleInks";
+    if (own && own[setName].has(key)) {
+        return { on: true, value: "", ink: own[inkName][key] || "", carbon: 0 };
+    }
+    for (let i = sources.length - 1; i >= 0; i--) {
+        const st = pageStateStore.get(sources[i]);
+        if (st && st[setName].has(key)) {
+            return { on: true, value: "", ink: st[inkName][key] || "", carbon: sources.length - i };
+        }
+    }
+    return { on: false, value: "", ink: "", carbon: 0 };
+}
+
+function paintInk(el, ink, carbon) {
+    const depth = Number(carbon) || 0;
+    const shown = depth ? carbonInk(ink, depth) : ink;
+    el.classList.toggle("is-carbon-ink", depth > 0);
+    el.classList.toggle("is-carbon-deep", depth >= 2);
+    if (shown) {
+        el.style.setProperty("--item-ink", shown);
+        el.dataset.inkColor = shown;
+    } else {
+        el.style.removeProperty("--item-ink");
+        delete el.dataset.inkColor;
+    }
+}
+
+function bumpSerialMeshDirty(pageIndices) {
     for (const anim of activeFlips) {
-        if (!anim.mesh || !siblings.includes(anim.pageIndex)) continue;
+        if (!anim.mesh || !pageIndices.includes(anim.pageIndex)) continue;
         anim.mesh.hydratedSeq = -1;
         syncMeshHandwritingFast(anim.mesh, anim.pageIndex);
     }
 }
 
-function patchSerialFrontFieldViews(sourceEl, siblings, field, value, ink) {
-    for (const idx of siblings) {
-        for (const ghostBox of getRelevantGhostContainers(idx)) {
-            patchGhostContainerField(ghostBox, field, value, ink);
+function refreshDownstreamCarbon(sourcePageIdx) {
+    const targets = getCarbonTargetIndices(sourcePageIdx);
+    if (!targets.length) return;
+
+    for (const idx of targets) {
+        if (currentIndex === idx && !isViewingBookBack) {
+            hydrateNodeWithState(basePageContent, idx, false);
+        }
+        if (!detachedOverlay.classList.contains("is-hidden") && activeDetachedListIdx >= 0
+            && tornPagesList[activeDetachedListIdx] === idx && !isDetachedShowingBack) {
+            hydrateNodeWithState(detachedFrontContent, idx, false);
+        }
+        for (const box of getRelevantGhostContainers(idx)) {
+            const readOnly = !box.querySelector(".pen-inp, .pen-area");
+            hydrateNodeWithState(box, idx, readOnly);
         }
     }
-
-    const liveNodes = document.querySelectorAll(`[data-field="${field}"]`);
-    for (const el of liveNodes) {
-        if (el === sourceEl) continue;
-        const idx = Number(el.dataset.pageIndex);
-        if (!siblings.includes(idx)) continue;
-        if (el.matches("input, textarea")) {
-            if (el.value !== value) el.value = value;
-        } else if (el.textContent !== value) {
-            el.textContent = value;
-        }
-        if (ink) {
-            el.style.setProperty("--item-ink", ink);
-            el.dataset.inkColor = ink;
-        } else {
-            el.style.removeProperty("--item-ink");
-            delete el.dataset.inkColor;
-        }
-    }
-
-    bumpSerialMeshDirty(siblings);
-}
-
-function patchSerialFrontToggleViews(sourceEl, siblings, attrName, key, className, isOn, ink) {
-    for (const idx of siblings) {
-        for (const ghostBox of getRelevantGhostContainers(idx)) {
-            patchGhostContainerToggle(ghostBox, attrName, key, className, isOn, ink);
-        }
-    }
-
-    const liveNodes = document.querySelectorAll(`[data-${attrName}="${key}"]`);
-    for (const el of liveNodes) {
-        if (el === sourceEl) continue;
-        const idx = Number(el.dataset.pageIndex);
-        if (!siblings.includes(idx)) continue;
-        el.classList.toggle(className, isOn);
-        if (isOn && ink) {
-            el.style.setProperty("--item-ink", ink);
-            el.dataset.inkColor = ink;
-        } else {
-            el.style.removeProperty("--item-ink");
-            delete el.dataset.inkColor;
-        }
-    }
-
-    bumpSerialMeshDirty(siblings);
+    bumpSerialMeshDirty(targets);
 }
 
 function getPageConfig(index) {
+    if (index < 0 || index > LAST_PAGE_INDEX) return null;
     const t = UI_STRINGS[currentLang];
     if (index <= 0) {
         return {
@@ -705,16 +842,19 @@ function getPageConfig(index) {
 }
 
 function findNextUntornIndex(fromIdx, step) {
-    let candidate = fromIdx + step;
-    while (candidate >= 0 && tornPagesSet.has(candidate)) {
+    if (!step) return -1;
+    let candidate = fromIdx < 0 && step < 0 ? LAST_PAGE_INDEX : fromIdx + step;
+    while (candidate >= 0 && candidate <= LAST_PAGE_INDEX) {
+        if (!tornPagesSet.has(candidate)) return candidate;
         candidate += step;
     }
-    return candidate;
+    return -1;
 }
 
 function getUntornFlippedIndices(belowIndex = currentIndex) {
+    const end = belowIndex < 0 ? BOOK_SHEET_COUNT : belowIndex;
     const arr = [];
-    for (let i = 0; i < belowIndex; i++) {
+    for (let i = 0; i < end; i++) {
         if (!tornPagesSet.has(i)) arr.push(i);
     }
     return arr;
@@ -857,34 +997,36 @@ function getStaticTemplate(tplId) {
 
 function hydrateNodeWithState(rootNode, pageIndex, isReadOnlyGhost = false) {
     const st = pageStateStore.get(pageIndex);
+    const useCarbon = Boolean(rootNode.querySelector && rootNode.querySelector(".tr130"));
+    const markOf = (kind, key) => {
+        if (!useCarbon) {
+            if (kind === "field") {
+                const val = st && key && st.fields[key] ? st.fields[key] : "";
+                return { on: Boolean(val), value: val, ink: st && st.fieldInks[key] ? st.fieldInks[key] : "", carbon: false };
+            }
+            const setName = kind === "check" ? "checks" : "circles";
+            const inkName = kind === "check" ? "checkInks" : "circleInks";
+            const on = Boolean(st && key && st[setName].has(key));
+            return { on, value: "", ink: on && st[inkName][key] ? st[inkName][key] : "", carbon: false };
+        }
+        return resolveFrontMark(pageIndex, kind, key);
+    };
 
     if (isReadOnlyGhost) {
         const staticFields = rootNode.querySelectorAll(".pen-static-val, .pen-static-area");
         for (const sf of staticFields) {
             const key = sf.dataset.field;
-            const val = st && key && st.fields[key] !== undefined ? st.fields[key] : "";
-            const ink = st && key && st.fieldInks[key] ? st.fieldInks[key] : "";
-            sf.textContent = val;
-            if (ink) {
-                sf.style.setProperty("--item-ink", ink);
-            } else {
-                sf.style.removeProperty("--item-ink");
-            }
+            const mark = markOf("field", key);
+            sf.textContent = mark.value;
+            paintInk(sf, mark.on ? mark.ink : "", mark.on && mark.carbon);
         }
     } else {
         const inputs = rootNode.querySelectorAll(".pen-inp, .pen-area");
         for (const inp of inputs) {
             const key = inp.dataset.field;
-            const val = st && key && st.fields[key] !== undefined ? st.fields[key] : "";
-            const ink = st && key && st.fieldInks[key] ? st.fieldInks[key] : "";
-            inp.value = val;
-            if (ink) {
-                inp.style.setProperty("--item-ink", ink);
-                inp.dataset.inkColor = ink;
-            } else {
-                inp.style.removeProperty("--item-ink");
-                delete inp.dataset.inkColor;
-            }
+            const mark = markOf("field", key);
+            if (document.activeElement !== inp) inp.value = mark.value;
+            paintInk(inp, mark.on ? mark.ink : "", mark.on && mark.carbon);
             inp.dataset.pageIndex = String(pageIndex);
         }
     }
@@ -892,30 +1034,18 @@ function hydrateNodeWithState(rootNode, pageIndex, isReadOnlyGhost = false) {
     const checks = rootNode.querySelectorAll(".pen-chk");
     for (const chk of checks) {
         const key = chk.dataset.chk;
-        const isOn = Boolean(st && key && st.checks.has(key));
-        chk.classList.toggle("is-checked", isOn);
-        if (isOn && st.checkInks[key]) {
-            chk.style.setProperty("--item-ink", st.checkInks[key]);
-            chk.dataset.inkColor = st.checkInks[key];
-        } else {
-            chk.style.removeProperty("--item-ink");
-            delete chk.dataset.inkColor;
-        }
+        const mark = markOf("check", key);
+        chk.classList.toggle("is-checked", mark.on);
+        paintInk(chk, mark.on ? mark.ink : "", mark.on && mark.carbon);
         if (!isReadOnlyGhost) chk.dataset.pageIndex = String(pageIndex);
     }
 
     const circles = rootNode.querySelectorAll(".pen-circ");
     for (const circ of circles) {
         const key = circ.dataset.circ;
-        const isOn = Boolean(st && key && st.circles.has(key));
-        circ.classList.toggle("is-circled", isOn);
-        if (isOn && st.circleInks[key]) {
-            circ.style.setProperty("--item-ink", st.circleInks[key]);
-            circ.dataset.inkColor = st.circleInks[key];
-        } else {
-            circ.style.removeProperty("--item-ink");
-            delete circ.dataset.inkColor;
-        }
+        const mark = markOf("circle", key);
+        circ.classList.toggle("is-circled", mark.on);
+        paintInk(circ, mark.on ? mark.ink : "", mark.on && mark.carbon);
         if (!isReadOnlyGhost) circ.dataset.pageIndex = String(pageIndex);
     }
 }
@@ -945,6 +1075,7 @@ function patchGhostContainerField(container, field, value, ink) {
     const node = container.querySelector(`[data-field="${field}"]`);
     if (!node) return;
     node.textContent = value;
+    node.classList.remove("is-carbon-ink", "is-carbon-deep");
     if (ink) node.style.setProperty("--item-ink", ink);
     else node.style.removeProperty("--item-ink");
 }
@@ -953,6 +1084,7 @@ function patchGhostContainerToggle(container, attrName, key, className, isOn, in
     const node = container.querySelector(`[data-${attrName}="${key}"]`);
     if (!node) return;
     node.classList.toggle(className, isOn);
+    node.classList.remove("is-carbon-ink", "is-carbon-deep");
     if (isOn && ink) node.style.setProperty("--item-ink", ink);
     else node.style.removeProperty("--item-ink");
 }
@@ -972,10 +1104,33 @@ function getRelevantGhostContainers(changedPageIdx) {
 
 document.addEventListener("focusin", (e) => {
     const target = e.target;
-    if (target.matches && target.matches(".pen-inp, .pen-area") && target.value === "") {
+    if (!target.matches || !target.matches(".pen-inp, .pen-area")) return;
+    if (target.classList.contains("is-carbon-ink")) {
+        target.value = "";
+        target.classList.remove("is-carbon-ink", "is-carbon-deep");
+        target.style.setProperty("--item-ink", currentPenColor);
+        target.dataset.inkColor = currentPenColor;
+        return;
+    }
+    if (target.value === "") {
         target.style.setProperty("--item-ink", currentPenColor);
         target.dataset.inkColor = currentPenColor;
     }
+});
+
+document.addEventListener("focusout", (e) => {
+    const target = e.target;
+    if (!target.matches || !target.matches(".pen-inp, .pen-area")) return;
+    if (!isCitationFrontControl(target)) return;
+    const pageIdx = Number(target.dataset.pageIndex);
+    const field = target.dataset.field;
+    if (Number.isNaN(pageIdx) || !field) return;
+    const st = pageStateStore.get(pageIdx);
+    const ownVal = st && st.fields[field] ? st.fields[field] : "";
+    if (ownVal) return;
+    const mark = resolveFrontMark(pageIdx, "field", field);
+    target.value = mark.value;
+    paintInk(target, mark.on ? mark.ink : "", mark.on && mark.carbon);
 });
 
 document.addEventListener("input", (e) => {
@@ -985,29 +1140,21 @@ document.addEventListener("input", (e) => {
     const field = target.dataset.field;
     if (Number.isNaN(pageIdx) || !field) return;
 
-    const syncFront = isCitationFrontControl(target);
-    const targets = syncFront ? getSerialSiblingIndices(pageIdx) : [pageIdx];
-
-    let ink = "";
-    for (const idx of targets) {
-        const st = getOrCreatePageState(idx);
-        if (!st.fieldInks[field] || st.fields[field] === "" || target.value.length <= 1) {
-            st.fieldInks[field] = currentPenColor;
-        }
-        st.fields[field] = target.value;
-        st.dirtySeq += 1;
-        ink = st.fieldInks[field];
+    const st = getOrCreatePageState(pageIdx);
+    if (!st.fieldInks[field] || st.fields[field] === "" || target.value.length <= 1) {
+        st.fieldInks[field] = currentPenColor;
     }
+    st.fields[field] = target.value;
+    st.dirtySeq += 1;
 
-    target.style.setProperty("--item-ink", ink || currentPenColor);
-    if (ink || currentPenColor) target.dataset.inkColor = ink || currentPenColor;
+    const ink = st.fieldInks[field];
+    paintInk(target, ink || currentPenColor, false);
 
-    if (syncFront) {
-        patchSerialFrontFieldViews(target, targets, field, target.value, ink);
-    } else {
-        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
-            patchGhostContainerField(ghostBox, field, target.value, ink);
-        }
+    for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+        patchGhostContainerField(ghostBox, field, target.value, ink);
+    }
+    if (isCitationFrontControl(target)) {
+        refreshDownstreamCarbon(pageIdx);
     }
 
     const nextField = target.dataset.nextField;
@@ -1030,43 +1177,34 @@ document.addEventListener("click", (e) => {
         e.stopPropagation();
         const pageIdx = Number(chk.dataset.pageIndex);
         const key = chk.dataset.chk;
-        const syncFront = isCitationFrontControl(chk);
-        const targets = syncFront ? getSerialSiblingIndices(pageIdx) : [pageIdx];
-        const primary = getOrCreatePageState(pageIdx);
+        const st = getOrCreatePageState(pageIdx);
         let isOn = false;
         let ink = "";
 
-        if (primary.checks.has(key)) {
-            for (const idx of targets) {
-                const st = getOrCreatePageState(idx);
-                st.checks.delete(key);
-                delete st.checkInks[key];
-                st.dirtySeq += 1;
-            }
-            chk.classList.remove("is-checked");
-            chk.style.removeProperty("--item-ink");
-            delete chk.dataset.inkColor;
+        if (st.checks.has(key)) {
+            st.checks.delete(key);
+            delete st.checkInks[key];
+            isOn = false;
         } else {
             isOn = true;
             ink = currentPenColor;
-            for (const idx of targets) {
-                const st = getOrCreatePageState(idx);
-                st.checks.add(key);
-                st.checkInks[key] = ink;
-                st.dirtySeq += 1;
-            }
-            chk.style.setProperty("--item-ink", ink);
-            chk.dataset.inkColor = ink;
-            chk.classList.add("is-checked");
+            st.checks.add(key);
+            st.checkInks[key] = ink;
+        }
+        st.dirtySeq += 1;
+        if (!isOn && isCitationFrontControl(chk)) {
+            const mark = resolveFrontMark(pageIdx, "check", key);
+            chk.classList.toggle("is-checked", mark.on);
+            paintInk(chk, mark.on ? mark.ink : "", mark.on && mark.carbon);
+        } else {
+            chk.classList.toggle("is-checked", isOn);
+            paintInk(chk, isOn ? ink : "", false);
         }
 
-        if (syncFront) {
-            patchSerialFrontToggleViews(chk, targets, "chk", key, "is-checked", isOn, ink);
-        } else {
-            for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
-                patchGhostContainerToggle(ghostBox, "chk", key, "is-checked", isOn, ink);
-            }
+        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+            patchGhostContainerToggle(ghostBox, "chk", key, "is-checked", isOn, ink);
         }
+        if (isCitationFrontControl(chk)) refreshDownstreamCarbon(pageIdx);
         return;
     }
 
@@ -1075,43 +1213,34 @@ document.addEventListener("click", (e) => {
         e.stopPropagation();
         const pageIdx = Number(circ.dataset.pageIndex);
         const key = circ.dataset.circ;
-        const syncFront = isCitationFrontControl(circ);
-        const targets = syncFront ? getSerialSiblingIndices(pageIdx) : [pageIdx];
-        const primary = getOrCreatePageState(pageIdx);
+        const st = getOrCreatePageState(pageIdx);
         let isOn = false;
         let ink = "";
 
-        if (primary.circles.has(key)) {
-            for (const idx of targets) {
-                const st = getOrCreatePageState(idx);
-                st.circles.delete(key);
-                delete st.circleInks[key];
-                st.dirtySeq += 1;
-            }
-            circ.classList.remove("is-circled");
-            circ.style.removeProperty("--item-ink");
-            delete circ.dataset.inkColor;
+        if (st.circles.has(key)) {
+            st.circles.delete(key);
+            delete st.circleInks[key];
+            isOn = false;
         } else {
             isOn = true;
             ink = currentPenColor;
-            for (const idx of targets) {
-                const st = getOrCreatePageState(idx);
-                st.circles.add(key);
-                st.circleInks[key] = ink;
-                st.dirtySeq += 1;
-            }
-            circ.style.setProperty("--item-ink", ink);
-            circ.dataset.inkColor = ink;
-            circ.classList.add("is-circled");
+            st.circles.add(key);
+            st.circleInks[key] = ink;
+        }
+        st.dirtySeq += 1;
+        if (!isOn && isCitationFrontControl(circ)) {
+            const mark = resolveFrontMark(pageIdx, "circle", key);
+            circ.classList.toggle("is-circled", mark.on);
+            paintInk(circ, mark.on ? mark.ink : "", mark.on && mark.carbon);
+        } else {
+            circ.classList.toggle("is-circled", isOn);
+            paintInk(circ, isOn ? ink : "", false);
         }
 
-        if (syncFront) {
-            patchSerialFrontToggleViews(circ, targets, "circ", key, "is-circled", isOn, ink);
-        } else {
-            for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
-                patchGhostContainerToggle(ghostBox, "circ", key, "is-circled", isOn, ink);
-            }
+        for (const ghostBox of getRelevantGhostContainers(pageIdx)) {
+            patchGhostContainerToggle(ghostBox, "circ", key, "is-circled", isOn, ink);
         }
+        if (isCitationFrontControl(circ)) refreshDownstreamCarbon(pageIdx);
     }
 });
 
@@ -1241,86 +1370,81 @@ function createPooledMesh(kind, count, isStaticLoop = false) {
     };
 }
 
+function frontCompositeSeq(pageIdx) {
+    let seq = 0;
+    const pages = [pageIdx, ...getCarbonSourceIndices(pageIdx)];
+    for (const idx of pages) {
+        const st = pageStateStore.get(idx);
+        seq = (Math.imul(seq, 100003) + (st ? st.dirtySeq : 0)) | 0;
+    }
+    return seq;
+}
+
 function syncMeshHandwritingFast(mesh, pageIdx) {
-    const st = pageStateStore.get(pageIdx);
-    const seq = st ? st.dirtySeq : 0;
+    const seq = frontCompositeSeq(pageIdx);
     if (mesh.hydratedPageIdx === pageIdx && mesh.hydratedSeq === seq) return;
 
-    for (const oldField of mesh.activeFields) {
-        if (!st || !st.fields[oldField]) {
-            const arr = mesh.fieldMap.get(oldField);
-            if (arr) {
-                for (const el of arr) {
-                    el.textContent = "";
-                    el.style.removeProperty("--item-ink");
-                }
-            }
-        }
+    const fieldKeys = new Set(mesh.activeFields);
+    const checkKeys = new Set(mesh.activeChecks);
+    const circleKeys = new Set(mesh.activeCircles);
+    const pages = [pageIdx, ...getCarbonSourceIndices(pageIdx)];
+    for (const idx of pages) {
+        const st = pageStateStore.get(idx);
+        if (!st) continue;
+        for (const [k, val] of Object.entries(st.fields)) if (val) fieldKeys.add(k);
+        for (const k of st.checks) checkKeys.add(k);
+        for (const k of st.circles) circleKeys.add(k);
     }
+
     mesh.activeFields.clear();
-
-    for (const oldChk of mesh.activeChecks) {
-        if (!st || !st.checks.has(oldChk)) {
-            const arr = mesh.checkMap.get(oldChk);
-            if (arr) {
-                for (const el of arr) {
-                    el.classList.remove("is-checked");
-                    el.style.removeProperty("--item-ink");
-                }
-            }
+    for (const k of fieldKeys) {
+        const arr = mesh.fieldMap.get(k);
+        if (!arr) continue;
+        const mark = resolveFrontMark(pageIdx, "field", k);
+        const depth = mark.on ? (Number(mark.carbon) || 0) : 0;
+        const shown = depth ? carbonInk(mark.ink, depth) : (mark.on ? mark.ink : "");
+        for (const el of arr) {
+            el.textContent = mark.on ? mark.value : "";
+            el.classList.toggle("is-carbon-ink", depth > 0);
+            el.classList.toggle("is-carbon-deep", depth >= 2);
+            if (shown) el.style.setProperty("--item-ink", shown);
+            else el.style.removeProperty("--item-ink");
         }
+        if (mark.on) mesh.activeFields.add(k);
     }
+
     mesh.activeChecks.clear();
-
-    for (const oldCirc of mesh.activeCircles) {
-        if (!st || !st.circles.has(oldCirc)) {
-            const arr = mesh.circleMap.get(oldCirc);
-            if (arr) {
-                for (const el of arr) {
-                    el.classList.remove("is-circled");
-                    el.style.removeProperty("--item-ink");
-                }
-            }
+    for (const k of checkKeys) {
+        const arr = mesh.checkMap.get(k);
+        if (!arr) continue;
+        const mark = resolveFrontMark(pageIdx, "check", k);
+        const depth = mark.on ? (Number(mark.carbon) || 0) : 0;
+        const shown = depth ? carbonInk(mark.ink, depth) : (mark.on ? mark.ink : "");
+        for (const el of arr) {
+            el.classList.toggle("is-checked", mark.on);
+            el.classList.toggle("is-carbon-ink", depth > 0);
+            el.classList.toggle("is-carbon-deep", depth >= 2);
+            if (shown) el.style.setProperty("--item-ink", shown);
+            else el.style.removeProperty("--item-ink");
         }
+        if (mark.on) mesh.activeChecks.add(k);
     }
-    mesh.activeCircles.clear();
 
-    if (st) {
-        for (const [k, val] of Object.entries(st.fields)) {
-            if (!val) continue;
-            const arr = mesh.fieldMap.get(k);
-            if (arr) {
-                const ink = st.fieldInks[k] || "";
-                for (const el of arr) {
-                    el.textContent = val;
-                    if (ink) el.style.setProperty("--item-ink", ink);
-                    else el.style.removeProperty("--item-ink");
-                }
-                mesh.activeFields.add(k);
-            }
+    mesh.activeCircles.clear();
+    for (const k of circleKeys) {
+        const arr = mesh.circleMap.get(k);
+        if (!arr) continue;
+        const mark = resolveFrontMark(pageIdx, "circle", k);
+        const depth = mark.on ? (Number(mark.carbon) || 0) : 0;
+        const shown = depth ? carbonInk(mark.ink, depth) : (mark.on ? mark.ink : "");
+        for (const el of arr) {
+            el.classList.toggle("is-circled", mark.on);
+            el.classList.toggle("is-carbon-ink", depth > 0);
+            el.classList.toggle("is-carbon-deep", depth >= 2);
+            if (shown) el.style.setProperty("--item-ink", shown);
+            else el.style.removeProperty("--item-ink");
         }
-        for (const k of st.checks) {
-            const arr = mesh.checkMap.get(k);
-            if (arr) {
-                const ink = st.checkInks[k] || "";
-                for (const el of arr) {
-                    el.classList.add("is-checked");
-                    if (ink) el.style.setProperty("--item-ink", ink);
-                }
-                mesh.activeChecks.add(k);
-            }
-        }
-        for (const k of st.circles) {
-            const arr = mesh.circleMap.get(k);
-            if (arr) {
-                const ink = st.circleInks[k] || "";
-                for (const el of arr) {
-                    el.classList.add("is-circled");
-                    if (ink) el.style.setProperty("--item-ink", ink);
-                }
-                mesh.activeCircles.add(k);
-            }
-        }
+        if (mark.on) mesh.activeCircles.add(k);
     }
 
     mesh.hydratedPageIdx = pageIdx;
@@ -1393,7 +1517,8 @@ function renderTornStubsStack() {
     const topFlippedIdx = getTopFlippedPageIndex();
     // 物理暴露在当前纸面上方（且未被上翻纸卷完全包裹）的已撕页虚线残留纸根
     const exposedStubs = [];
-    for (let i = topFlippedIdx + 1; i < currentIndex; i++) {
+    const stubEnd = currentIndex < 0 ? BOOK_SHEET_COUNT : currentIndex;
+    for (let i = topFlippedIdx + 1; i < stubEnd; i++) {
         if (tornPagesSet.has(i)) {
             exposedStubs.push(i);
         }
@@ -1500,20 +1625,37 @@ function setRolledLoopAppearance(yieldAmt = 0) {
 }
 
 function renderBasePage(index) {
+    flipBook.classList.toggle("is-on-board", index < 0);
+    if (index < 0) {
+        basePage.classList.add("is-board-open");
+        basePage.classList.remove("is-cover", "is-cardboard");
+        basePageContent.replaceChildren();
+        nextPageGhostContent.replaceChildren();
+        ownBackGhostContent.replaceChildren();
+        nextPageBleed.style.setProperty("--next-sheet-tint", "transparent");
+        renderTornStubsStack();
+        return;
+    }
+
     const cfg = getPageConfig(index);
     const nextIdx = findNextUntornIndex(index, 1);
-    const nextCfg = getPageConfig(nextIdx);
+    const nextCfg = nextIdx >= 0 ? getPageConfig(nextIdx) : null;
 
     basePage.style.setProperty("--sheet-color", cfg.color);
     basePage.classList.toggle("is-cover", cfg.isCover);
-
-    nextPageBleed.style.setProperty(
-        "--next-sheet-tint",
-        hexToRgba(nextCfg.color, cfg.isCover ? 0.03 : 0.055)
-    );
-
+    basePage.classList.remove("is-board-open", "is-cardboard");
     basePageContent.replaceChildren(buildSheetSideFragment(cfg, "front", false));
-    nextPageGhostContent.replaceChildren(buildSheetSideFragment(nextCfg, "front", true));
+
+    if (nextCfg) {
+        nextPageBleed.style.setProperty(
+            "--next-sheet-tint",
+            hexToRgba(nextCfg.color, cfg.isCover ? 0.03 : 0.055)
+        );
+        nextPageGhostContent.replaceChildren(buildSheetSideFragment(nextCfg, "front", true));
+    } else {
+        nextPageBleed.style.setProperty("--next-sheet-tint", "rgba(196, 160, 106, 0.42)");
+        nextPageGhostContent.replaceChildren();
+    }
     ownBackGhostContent.replaceChildren(buildSheetSideFragment(cfg, "back", true));
     renderTornStubsStack();
 }
@@ -1554,16 +1696,29 @@ function setBookBackView(showBack) {
 function updateControlsUI() {
     const t = UI_STRINGS[currentLang];
     const topFlippedIdx = getTopFlippedPageIndex();
+    const onBoard = currentIndex < 0;
     const hasPrevUntorn = findNextUntornIndex(currentIndex, -1) >= 0;
+    const hasNextSheet = !onBoard;
 
     prevBtn.disabled = !hasPrevUntorn;
+    nextBtn.disabled = !isViewingBookBack && !hasNextSheet;
     flipBookBackBtn.disabled = topFlippedIdx < 0 && !isViewingBookBack;
     flipBookBackBtn.classList.toggle("is-active", isViewingBookBack);
     flipBookBackLabel.textContent = isViewingBookBack ? t.viewFront : t.viewBack;
 
-    const displayCfg = isViewingBookBack && topFlippedIdx >= 0
-        ? getPageConfig(topFlippedIdx)
-        : getPageConfig(currentIndex);
+    const displayCfg = onBoard
+        ? null
+        : (isViewingBookBack && topFlippedIdx >= 0
+            ? getPageConfig(topFlippedIdx)
+            : getPageConfig(currentIndex));
+
+    if (!displayCfg) {
+        indicatorDot.style.backgroundColor = CARDBOARD_COLOR;
+        indicatorText.innerHTML = t.backingShort.replace(/\n/g, "<br>");
+        tornCountEl.textContent = String(tornPagesList.length);
+        tornTrayBtn.classList.toggle("is-hidden", tornPagesList.length === 0);
+        return;
+    }
 
     indicatorDot.style.backgroundColor = displayCfg.color;
     const suffix = isViewingBookBack ? t.backSuffix : "";
@@ -1668,7 +1823,9 @@ function flipNext(initialProgress = 0, preAcquiredMesh = null, preLeavingIdx = n
     settleOppositeFlips("forward");
 
     const leavingIndex = preLeavingIdx !== null ? preLeavingIdx : currentIndex;
+    if (leavingIndex < 0) return;
     const pageCfg = getPageConfig(leavingIndex);
+    if (!pageCfg) return;
     const mesh = preAcquiredMesh || acquireMesh(pageCfg);
 
     if (preLeavingIdx === null) {
@@ -1757,58 +1914,192 @@ function flipPrev() {
 }
 
 /* ==========================================================================
-   8. 沿打孔虚线往左下斜撕脱离（留在订书钉处虚线残留纸根）& 独立纸张视图
+   8. 沿打孔虚线撕离纸身（上方 84px 纸根留钉上，纸身飞片动画）& 独立纸张视图
    ========================================================================== */
+let liveTearSession = null;
+
+function hideTearFlySheet() {
+    if (!tearFlySheet) return;
+    tearFlySheet.classList.add("is-hidden");
+    tearFlySheet.classList.remove("is-tear-returning");
+    tearFlySheet.style.transform = "";
+    tearFlySheet.style.opacity = "";
+    if (tearFlyContent) tearFlyContent.replaceChildren();
+}
+
+function applyTearFlyPose(tx, ty, rotDeg, liftZ = 14) {
+    if (!tearFlySheet) return;
+    tearFlySheet.style.transform =
+        `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, ${liftZ}px) rotateZ(${rotDeg.toFixed(2)}deg)`;
+}
+
+function beginLiveTearSession(targetIdx) {
+    if (liveTearSession || targetIdx < 0 || !tearFlySheet) return null;
+
+    const cfg = getPageConfig(targetIdx);
+    const nextIdx = findNextUntornIndex(targetIdx, 1);
+
+    tearFlySheet.style.setProperty("--sheet-color", cfg.color);
+    tearFlySheet.classList.toggle("is-cover", cfg.isCover);
+    tearFlyContent.replaceChildren(buildSheetSideFragment(cfg, "front", true));
+    tearFlySheet.classList.remove("is-hidden", "is-tear-returning");
+    tearFlySheet.style.opacity = "1";
+    applyTearFlyPose(0, 0, 0, 14);
+
+    // 纸根立刻留在钉上；底页切到下一页，露出下面那张
+    tornPagesSet.add(targetIdx);
+    renderTornStubsStack();
+    currentIndex = nextIdx;
+    renderBasePage(currentIndex);
+    basePage.classList.add("is-tear-underlay");
+    updateControlsUI();
+    syncStaplesVisibility();
+
+    liveTearSession = {
+        targetIdx,
+        nextIdx,
+        startTransform: "translate3d(0px, 0px, 14px) rotateZ(0deg)"
+    };
+    return liveTearSession;
+}
+
+function cancelLiveTearSession() {
+    if (!liveTearSession) {
+        hideTearFlySheet();
+        tearRipIndicator.style.transform = "scaleX(0)";
+        basePage.classList.remove("is-tear-underlay");
+        return;
+    }
+
+    const { targetIdx } = liveTearSession;
+    try {
+        tearFlySheet.getAnimations().forEach((a) => a.cancel());
+    } catch (_) {
+        /* ignore */
+    }
+
+    tornPagesSet.delete(targetIdx);
+    currentIndex = targetIdx;
+    renderBasePage(currentIndex);
+    renderTornStubsStack();
+    basePage.classList.remove("is-tear-underlay");
+    updateControlsUI();
+    syncStaplesVisibility();
+
+    tearFlySheet.classList.add("is-tear-returning");
+    applyTearFlyPose(0, 0, 0, 14);
+    tearRipIndicator.style.transform = "scaleX(0)";
+    isTearingAnimationBusy = false;
+
+    liveTearSession = null;
+    window.setTimeout(() => {
+        if (!liveTearSession) hideTearFlySheet();
+    }, 280);
+}
+
+function commitTearFlyAway(fromTx, fromTy, fromRot) {
+    if (!liveTearSession || isTearingAnimationBusy) return;
+
+    const { targetIdx } = liveTearSession;
+    isTearingAnimationBusy = true;
+    tearRipIndicator.style.transform = "scaleX(1)";
+    basePage.classList.remove("is-tear-underlay");
+    tearFlySheet.classList.remove("is-tear-returning");
+
+    const startTx = Number.isFinite(fromTx) ? fromTx : -120;
+    const startTy = Number.isFinite(fromTy) ? fromTy : 70;
+    const startRot = Number.isFinite(fromRot) ? fromRot : 8;
+
+    const start = `translate3d(${startTx.toFixed(1)}px, ${startTy.toFixed(1)}px, 18px) rotateZ(${startRot.toFixed(2)}deg)`;
+    const mid = `translate3d(${(startTx - 380).toFixed(1)}px, ${(startTy + 240).toFixed(1)}px, 30px) rotateZ(${(startRot + 12).toFixed(2)}deg)`;
+    const end = `translate3d(${(startTx - 920).toFixed(1)}px, ${(startTy + 620).toFixed(1)}px, 40px) rotateZ(${(startRot + 20).toFixed(2)}deg)`;
+
+    let finished = false;
+    const finishTear = () => {
+        if (finished) return;
+        finished = true;
+
+        if (!tornPagesSet.has(targetIdx)) tornPagesSet.add(targetIdx);
+        if (!tornPagesList.includes(targetIdx)) tornPagesList.push(targetIdx);
+        activeDetachedListIdx = tornPagesList.length - 1;
+
+        try {
+            tearFlySheet.getAnimations().forEach((a) => a.cancel());
+        } catch (_) {
+            /* ignore */
+        }
+
+        hideTearFlySheet();
+        tearRipIndicator.style.transform = "scaleX(0)";
+        renderTornStubsStack();
+        setRolledLoopAppearance(0);
+        syncStaplesVisibility();
+        updateControlsUI();
+
+        liveTearSession = null;
+        isTearingAnimationBusy = false;
+        openDetachedOverlay(activeDetachedListIdx, false);
+    };
+
+    applyTearFlyPose(startTx, startTy, startRot, 18);
+
+    if (typeof tearFlySheet.animate === "function") {
+        try {
+            tearFlySheet.getAnimations().forEach((a) => a.cancel());
+        } catch (_) {
+            /* ignore */
+        }
+        const anim = tearFlySheet.animate(
+            [
+                { transform: start, opacity: 1, offset: 0 },
+                { transform: mid, opacity: 1, offset: 0.58 },
+                { transform: end, opacity: 0, offset: 1 }
+            ],
+            {
+                duration: 560,
+                easing: "cubic-bezier(0.28, 0.02, 0.22, 1)",
+                fill: "forwards"
+            }
+        );
+        anim.onfinish = finishTear;
+        anim.oncancel = finishTear;
+        window.setTimeout(finishTear, 650);
+    } else {
+        applyTearFlyPose(startTx - 920, startTy + 620, startRot + 20, 40);
+        tearFlySheet.style.opacity = "0";
+        window.setTimeout(finishTear, 560);
+    }
+}
+
 function tearOffCurrentSheet() {
     if (isTearingAnimationBusy) return;
 
     const targetIdx = isViewingBookBack ? getTopFlippedPageIndex() : currentIndex;
     if (targetIdx < 0) return;
 
-    isTearingAnimationBusy = true;
-
-    const finishTear = () => {
+    if (isViewingBookBack) {
+        isTearingAnimationBusy = true;
         tornPagesSet.add(targetIdx);
-        tornPagesList.push(targetIdx);
+        if (!tornPagesList.includes(targetIdx)) tornPagesList.push(targetIdx);
         activeDetachedListIdx = tornPagesList.length - 1;
-
-        if (isViewingBookBack) {
-            isViewingBookBack = false;
-            flipBook.classList.remove("is-viewing-back");
-            bookBackSheet.classList.remove("is-tear-returning");
-            bookBackSheet.style.transform = "";
-            bookBackSheet.classList.add("is-hidden");
-        } else {
-            currentIndex = findNextUntornIndex(targetIdx, 1);
-            renderBasePage(currentIndex);
-        }
-
-        basePage.classList.remove("is-tearing-away", "is-tear-returning");
-        basePage.style.transform = "";
-        tearRipIndicator.style.transform = "scaleX(0)";
-
-        setRolledLoopAppearance(0);
+        isViewingBookBack = false;
+        flipBook.classList.remove("is-viewing-back");
+        bookBackSheet.classList.remove("is-tear-returning");
+        bookBackSheet.style.transform = "";
+        bookBackSheet.classList.add("is-hidden");
+        renderTornStubsStack();
         syncStaplesVisibility();
         updateControlsUI();
-
         isTearingAnimationBusy = false;
         openDetachedOverlay(activeDetachedListIdx, false);
-    };
-
-    if (isViewingBookBack) {
-        finishTear();
         return;
     }
 
-    // 撕离瞬间立即在订书钉下方显露该页的 84px 虚线残留纸根，下半截主体沿虚线往左下撕走
-    tornPagesSet.add(targetIdx);
-    renderTornStubsStack();
-    tornPagesSet.delete(targetIdx);
-
-    tearRipIndicator.style.transform = "scaleX(1)";
-    basePage.classList.remove("is-tear-returning");
-    basePage.classList.add("is-tearing-away");
-    setTimeout(finishTear, 450);
+    // 无拖拽会话时（快捷触发）：先建立飞片再播飞走动画
+    if (!liveTearSession) {
+        beginLiveTearSession(targetIdx);
+    }
+    commitTearFlyAway(-120, 70, 8);
 }
 
 function updateDetachedScale() {
@@ -2464,21 +2755,32 @@ rolledTopLoop.addEventListener("click", (e) => {
 let sheetGesture = null;
 
 function onSheetPointerDown(e) {
-    if (e.button !== 0 || isTearingAnimationBusy) return;
+    if (e.button !== 0 || isTearingAnimationBusy || liveTearSession || currentIndex < 0) return;
     const onInteractive = Boolean(e.target.closest(".pen-inp, .pen-area, .pen-chk, .pen-circ"));
+    const sheetEl = e.currentTarget;
+    const rect = sheetEl.getBoundingClientRect();
+    const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const sheetH = Math.max(180, rect.height);
+    // 上半段只撕纸，下半段只翻页，两条手势不再互相抢判定
+    const zone = relY < 0.4 ? "upper" : "lower";
     sheetGesture = {
         id: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
         invScale: 1 / Math.max(0.22, getBaseFitScale() * userZoom),
         onInteractive,
+        zone,
+        sheetH,
         mode: "idle", // "idle" | "tear" | "peelUp"
         liveMesh: null,
         liveLeavingIdx: -1,
         liveRollProfile: null,
-        liveProgress: 0
+        liveProgress: 0,
+        tearTx: 0,
+        tearTy: 0,
+        tearRot: 0
     };
-    basePage.classList.remove("is-tear-returning");
+    if (tearFlySheet) tearFlySheet.classList.remove("is-tear-returning");
     bookBackSheet.classList.remove("is-tear-returning");
 }
 
@@ -2499,15 +2801,18 @@ window.addEventListener("pointermove", (e) => {
     const dy = e.clientY - sheetGesture.startY;
 
     if (sheetGesture.mode === "idle") {
-        const tearThresh = sheetGesture.onInteractive ? -34 : -18;
+        const tearThresh = sheetGesture.onInteractive ? 28 : 16;
         const upThresh = sheetGesture.onInteractive ? -32 : -16;
 
-        if (dx < tearThresh && dy >= -30 && Math.abs(dx) > Math.abs(dy) * 0.85) {
+        if (sheetGesture.zone === "upper" && dy > tearThresh && dy > Math.abs(dx) * 0.65) {
             sheetGesture.mode = "tear";
             if (document.activeElement && document.activeElement.matches(".pen-inp, .pen-area")) {
                 document.activeElement.blur();
             }
-        } else if (!isViewingBookBack && activeFlips.length === 0 && dy < upThresh && Math.abs(dy) > Math.abs(dx) * 1.15) {
+            if (!isViewingBookBack) {
+                beginLiveTearSession(currentIndex);
+            }
+        } else if (sheetGesture.zone === "lower" && !isViewingBookBack && activeFlips.length === 0 && dy < upThresh && Math.abs(dy) > Math.abs(dx) * 1.05) {
             sheetGesture.mode = "peelUp";
             if (document.activeElement && document.activeElement.matches(".pen-inp, .pen-area")) {
                 document.activeElement.blur();
@@ -2532,26 +2837,32 @@ window.addEventListener("pointermove", (e) => {
     }
 
     if (sheetGesture.mode === "tear") {
+        const pullDown = Math.max(0, dy);
         const pullLeft = Math.min(0, dx);
-        const pullRatio = Math.min(1, Math.abs(pullLeft) / 76);
         const invScale = sheetGesture.invScale;
+        const pullRatio = Math.min(1, pullDown / 90);
 
-        const tx = pullLeft * invScale * 0.86;
-        const ty = (Math.abs(pullLeft) * 0.62 + Math.max(0, dy) * 0.55) * invScale;
-        const rot = Math.min(16, Math.abs(pullLeft) * 0.1);
+        // 从上半段往下拽：纸身沿虚线往下撕开，不再和上翻抢同一方向
+        const tx = (pullLeft * 0.45 - pullDown * 0.28) * invScale;
+        const ty = pullDown * invScale * 0.92;
+        const rot = Math.min(16, pullDown * 0.055);
+        sheetGesture.tearTx = tx;
+        sheetGesture.tearTy = ty;
+        sheetGesture.tearRot = rot;
 
         if (isViewingBookBack) {
             bookBackSheet.style.transform = `translate3d(${(-tx).toFixed(1)}px, ${ty.toFixed(1)}px, -120px) rotateY(180deg) rotateZ(${(-rot).toFixed(2)}deg)`;
         } else {
-            basePage.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 7px) rotateZ(${rot.toFixed(2)}deg)`;
-            tearRipIndicator.style.transform = `scaleX(${pullRatio.toFixed(3)})`;
+            applyTearFlyPose(tx, ty, rot, 14 + pullRatio * 12);
         }
         return;
     }
 
     if (sheetGesture.mode === "peelUp" && sheetGesture.liveMesh) {
         const dragUpPx = Math.max(0, -dy);
-        const liveT = Math.min(0.46, dragUpPx / 240);
+        // 跟手再灵敏一点：大约拖过纸面可见高度的 0.78 倍，卷页就到中段
+        const travel = Math.max(320, (sheetGesture.sheetH || 480) * 0.78);
+        const liveT = Math.min(0.55, dragUpPx / travel);
         sheetGesture.liveProgress = liveT;
 
         computeForwardAngles(liveT, sheetGesture.liveRollProfile, angleBuffer);
@@ -2610,20 +2921,27 @@ window.addEventListener("pointerup", (e) => {
     sheetGesture = null;
 
     if (g.mode === "tear") {
-        if (dx <= -70) {
-            tearOffCurrentSheet();
-        } else {
-            basePage.classList.add("is-tear-returning");
+        const pulledDown = dy >= 64 || (g.tearTy || 0) >= 70;
+        if (pulledDown) {
+            if (isViewingBookBack) {
+                tearOffCurrentSheet();
+            } else if (liveTearSession) {
+                commitTearFlyAway(g.tearTx || -40, g.tearTy || 80, g.tearRot || 6);
+            } else {
+                tearOffCurrentSheet();
+            }
+        } else if (isViewingBookBack) {
             bookBackSheet.classList.add("is-tear-returning");
-            basePage.style.transform = "";
             bookBackSheet.style.transform = "";
-            tearRipIndicator.style.transform = "scaleX(0)";
+        } else {
+            cancelLiveTearSession();
         }
         return;
     }
 
     if (g.mode === "peelUp") {
-        if (-dy >= 58) {
+        const need = Math.max(110, (g.sheetH || 480) * 0.28);
+        if (-dy >= need) {
             flipNext(g.liveProgress, g.liveMesh, g.liveLeavingIdx);
         } else {
             cancelLivePeel(g);
@@ -2635,6 +2953,9 @@ window.addEventListener("pointercancel", () => {
     panDrag = null;
     if (sheetGesture && sheetGesture.mode === "peelUp") {
         cancelLivePeel(sheetGesture);
+    }
+    if (sheetGesture && sheetGesture.mode === "tear" && !isViewingBookBack) {
+        cancelLiveTearSession();
     }
     sheetGesture = null;
     padViewport.classList.remove("is-panning");
@@ -2688,10 +3009,12 @@ themeToggle.addEventListener("click", () => {
 (() => {
     paperGrainCanvas = createCheapPaperTexture({ isCover: false });
     coverGrainCanvas = createCheapPaperTexture({ isCover: true });
+    const boardGrainCanvas = createChipboardTexture();
     const reversePrintCanvas = createRollBackPrintCanvas(currentLang);
 
     applyCanvasAsCssVar(paperGrainCanvas, "--paper-grain-url");
     applyCanvasAsCssVar(coverGrainCanvas, "--cover-grain-url");
+    applyCanvasAsCssVar(boardGrainCanvas, "--board-grain-url");
     applyCanvasAsCssVar(reversePrintCanvas, "--reverse-print-url");
 
     syncTemplatesAndUiLanguage(currentLang);

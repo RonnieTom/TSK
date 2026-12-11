@@ -8,9 +8,9 @@
     <!-- 兼容英文/符号与中文的圆珠笔风格手写字体（非阻塞加载，离线自动回退系统手写楷体） -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Long+Cang&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./style.css">
-    <script src="./script.js" defer></script>
+    <link href="https://fonts.googleapis.com/css2?family=Homemade+Apple&family=Kalam:wght@400;700&family=Liu+Jian+Mao+Cao&family=Long+Cang&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./style.css?v=boardedge">
+    <script src="./script.js?v=boardedge" defer></script>
 </head>
 
 <body>
@@ -136,6 +136,14 @@
                                 <div class="flip-shadow-clip" aria-hidden="true">
                                     <div id="flip_cast_shadow" class="flip-cast-shadow"></div>
                                 </div>
+                            </div>
+
+                            <!-- 沿打孔虚线撕下的纸身飞片（顶部对齐虚线，上方 84px 纸根留在钉上） -->
+                            <div id="tear_fly_sheet" class="tear-fly-sheet is-hidden" aria-hidden="true">
+                                <div class="torn-perf-top" aria-hidden="true"></div>
+                                <div class="tear-fly-coat cheap-paper-coat" aria-hidden="true"></div>
+                                <div id="tear_fly_content" class="sheet-content tear-fly-content"></div>
+                                <div class="tear-fly-edge-shade" aria-hidden="true"></div>
                             </div>
 
                             <!-- 沿虚线撕下纸张后，留在订书钉下方的真实虚线残留纸根层 -->
@@ -596,7 +604,7 @@
                             </span>
                             <span data-zh="申报签署日期">DECL. DATE</span>
                         </span>
-                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_name1"><span data-zh="实施逮捕或开具罚单执勤警员签名">ARRESTING OR CITING OFFICER</span></span>
+                        <span class="off-f"><input type="text" class="pen-inp inp-sig inp-center" data-field="off_name1"><span data-zh="实施逮捕或开具罚单执勤警员签名">ARRESTING OR CITING OFFICER</span></span>
                         <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_ser1"><span data-zh="警员编号">SERIAL NO.</span></span>
                     </div>
                     <div class="tr-off-line">
@@ -610,7 +618,7 @@
                             </span>
                             <span data-zh="申报签署日期">DECL. DATE</span>
                         </span>
-                        <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_name2"><span data-zh="实际实施逮捕警员签名 <em>(若与上方开单警员不同)</em>">ARRESTING OFFICER, <em>(if different from above)</em></span></span>
+                        <span class="off-f"><input type="text" class="pen-inp inp-sig inp-center" data-field="off_name2"><span data-zh="实际实施逮捕警员签名 <em>(若与上方开单警员不同)</em>">ARRESTING OFFICER, <em>(if different from above)</em></span></span>
                         <span class="off-f"><input type="text" class="pen-inp inp-center" data-field="off_ser2"><span data-zh="警员编号">SERIAL NO.</span></span>
                     </div>
                 </div>
@@ -725,14 +733,14 @@
                 </div>
                 <div class="yb-cert-row">
                     <input type="text" class="pen-inp" data-field="yc_sec1">
-                    <input type="text" class="pen-inp" data-field="yc_sig1">
+                    <input type="text" class="pen-inp inp-sig" data-field="yc_sig1">
                     <input type="text" class="pen-inp" data-field="yc_ser1">
                     <input type="text" class="pen-inp" data-field="yc_ag1">
                     <input type="text" class="pen-inp" data-field="yc_dt1">
                 </div>
                 <div class="yb-cert-row">
                     <input type="text" class="pen-inp" data-field="yc_sec2">
-                    <input type="text" class="pen-inp" data-field="yc_sig2">
+                    <input type="text" class="pen-inp inp-sig" data-field="yc_sig2">
                     <input type="text" class="pen-inp" data-field="yc_ser2">
                     <input type="text" class="pen-inp" data-field="yc_ag2">
                     <input type="text" class="pen-inp" data-field="yc_dt2">
